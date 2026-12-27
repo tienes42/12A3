@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "node --test login.test.cjs && node rules.test.cjs",
+    "seed": "node emulator.cjs"
+  },
+  "devDependencies": {
+    "firebase": "13.5.1",
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase-tools": "16.0.1"
+  }
+}

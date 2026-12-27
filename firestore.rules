@@ -1,0 +1,152 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function uid() { return request.auth.uid; }
+    function authorized(person) {
+      return get(/databases/$(database)/documents/access/$(person)).data.enabled == true;
+    }
+    function member() {
+      return request.auth != null && authorized(uid());
+    }
+    function admin() {
+      return get(/databases/$(database)/documents/access/$(uid())).data.admin == true;
+    }
+    function text(s, max) { return s is string && s.size() <= max; }
+    function smallImage(b, max) { return b == null || (b is bytes && b.size() > 0 && b.size() <= max); }
+    function docId(s) { return s is string && s.matches('^[A-Za-z0-9]{20}$'); }
+    function changedOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+    function validDay(s) {
+      return s is string && s.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+    function post(p) { return get(/databases/$(database)/documents/posts/$(p)).data; }
+    function afterPost(p) { return getAfter(/databases/$(database)/documents/posts/$(p)).data; }
+    function canRemove(p) { return p.author == uid() || admin(); }
+    function myReaction() {
+      let h = request.resource.data.hearts;
+      return changedOnly(['hearts']) && h is map && h.size() <= 45
+        && h.diff(resource.data.hearts).affectedKeys().hasOnly([uid()])
+        && (!(uid() in h) || h[uid()] in ['heart','haha','wow','hug','sad']);
+    }
+    function validPost(d) {
+      return d.keys().hasOnly(['author','at','kind','text','files','thumb','when','hearts','hasPhoto'])
+        && d.author == uid() && d.at == request.time && d.hearts == {}
+        && d.kind in ['post','clip','memory','moment','notice']
+        && (d.kind != 'notice' || (admin() && d.text.size() > 0))
+        && text(d.text,3000) && d.files is int && d.files >= 0 && d.files <= 6
+        && (d.files > 0 || d.text.size() > 0) && smallImage(d.thumb,24576)
+        && (d.files > 0 || d.thumb == null)
+        && d.hasPhoto == (d.files > 0 && d.kind != 'clip')
+        && (d.kind != 'moment' || d.files == 1)
+        && (d.kind != 'clip' || d.files >= 1)
+        && (d.kind == 'memory' ? validDay(d.when) : d.when == '');
+    }
+    match /access/{person} {
+      // The membership list is managed with the administrative SDK only.
+      allow get: if request.auth != null && uid() == person;
+      match /alerts/{key} {
+        function isComment(a) {
+          let c = getAfter(/databases/$(database)/documents/posts/$(a.post)/comments/$(a.target)).data;
+          return c.author == uid() && c.at == request.time;
+        }
+        function validAlert(a) {
+          return a.keys().hasOnly(['by','at','post','target']) && docId(a.post)
+            && a.by == uid() && a.at == request.time && uid() != person
+            && post(a.post).author == person
+            && ((a.target == 'heart' && !(uid() in post(a.post).hearts) && uid() in afterPost(a.post).hearts)
+                || (docId(a.target) && isComment(a)));
+        }
+        allow read, delete: if member() && uid() == person;
+        allow create: if member() && validAlert(request.resource.data);
+      }
+      match /saved/{p} {
+        allow read, delete: if member() && uid() == person;
+        allow create: if member() && uid() == person && docId(p)
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time
+          && exists(/databases/$(database)/documents/posts/$(p));
+      }
+    }
+    match /members/{person} {
+      allow read: if member();
+      allow update: if member() && uid() == person && changedOnly(['bio','avatar'])
+        && text(request.resource.data.bio,140) && smallImage(request.resource.data.avatar,32768);
+    }
+    match /classes/main {
+      allow read: if member();
+      allow update: if member() && admin() && changedOnly(['exam','provisional','pin'])
+        && validDay(request.resource.data.exam) && request.resource.data.provisional is bool
+        && (request.resource.data.pin == '' || (docId(request.resource.data.pin)
+          && afterPost(request.resource.data.pin).kind == 'notice'));
+    }
+    match /posts/{p} {
+      allow read: if member();
+      allow create: if member() && docId(p) && validPost(request.resource.data);
+      allow update: if member() && (myReaction() ||
+        (resource.data.author == uid() && changedOnly(['text']) && text(request.resource.data.text,3000)
+        && (request.resource.data.text.size() > 0 || (resource.data.files > 0 && resource.data.kind != 'notice'))));
+      allow delete: if member() && canRemove(resource.data);
+      match /media/{part} {
+        function validMedia(d) {
+          let parent = afterPost(p);
+          return parent.author == uid() && parent.at == request.time
+            && d.keys().hasOnly(['data','index']) && d.index is int && d.index >= 0 && d.index < parent.files
+            && part == string(d.index) && d.data is bytes && d.data.size() > 0
+            && d.data.size() <= (parent.kind == 'clip' ? 786432 : 358400);
+        }
+        allow get: if member() && exists(/databases/$(database)/documents/posts/$(p));
+        allow create: if member() && validMedia(request.resource.data);
+        allow delete: if member() && canRemove(post(p));
+      }
+      match /comments/{comment} {
+        allow read: if member() && exists(/databases/$(database)/documents/posts/$(p));
+        allow create: if member() && docId(comment) && exists(/databases/$(database)/documents/posts/$(p))
+          && request.resource.data.keys().hasOnly(['author','at','text'])
+          && request.resource.data.author == uid() && request.resource.data.at == request.time
+          && text(request.resource.data.text,800) && request.resource.data.text.size() > 0;
+        allow delete: if member() && (uid() == resource.data.author || canRemove(post(p)));
+      }
+    }
+    match /reports/{id} {
+      allow read, delete: if member() && admin();
+      allow create: if member() && request.resource.data.keys().hasOnly(['by','at','post','text'])
+        && request.resource.data.by == uid() && request.resource.data.at == request.time
+        && docId(request.resource.data.post) && text(request.resource.data.text,500)
+        && request.resource.data.text.size() > 0;
+    }
+    match /rooms/{room} {
+      function inRoom(d) { return room == 'class' || uid() in d.people; }
+      function validPeople(l) {
+        return (room == 'class' && l == []) || (l is list && l.size() == 2 && uid() in l
+          && l[0] < l[1] && room == l[0] + '_' + l[1] && authorized(l[0]) && authorized(l[1]));
+      }
+      function hasMessage(d) {
+        let m = getAfter(/databases/$(database)/documents/rooms/$(room)/messages/$(d.last)).data;
+        return m.author == uid() && m.at == request.time;
+      }
+      function validRoom(d) {
+        return d.keys().hasOnly(['people','last','at','author']) && validPeople(d.people)
+          && d.at == request.time && d.author == uid() && docId(d.last) && hasMessage(d);
+      }
+      allow get: if member() && (room == 'class' || (resource != null && inRoom(resource.data)));
+      allow list: if member() && uid() in resource.data.people;
+      allow create, update: if member() && validRoom(request.resource.data);
+      match /messages/{m} {
+        function roomNow() { return get(/databases/$(database)/documents/rooms/$(room)).data; }
+        function newMessage(d) {
+          let r = getAfter(/databases/$(database)/documents/rooms/$(room)).data;
+          return inRoom(r) && r.last == m && r.at == request.time && r.author == uid()
+            && d.keys().hasOnly(['author','at','text','photo','reply','recalled'])
+            && d.author == uid() && d.at == request.time && d.recalled == false
+            && text(d.text,2000) && smallImage(d.photo,256000) && (d.text.size() > 0 || d.photo != null)
+            && (d.reply == '' || docId(d.reply));
+        }
+        allow read: if member() && (room == 'class' || inRoom(roomNow()));
+        allow create: if member() && docId(m) && newMessage(request.resource.data);
+        allow update: if member() && resource.data.author == uid() && inRoom(roomNow())
+          && changedOnly(['recalled','text','photo','reply']) && request.resource.data.recalled == true
+          && request.resource.data.text == '' && request.resource.data.photo == null && request.resource.data.reply == '';
+      }
+    }
+  }
+}
