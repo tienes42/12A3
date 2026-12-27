@@ -10,11 +10,16 @@ import 'chat.dart';
 import 'compose.dart';
 import 'core.dart';
 import 'design.dart';
+import 'install_apple.dart';
 import 'library.dart';
 import 'notices.dart';
+import 'notify.dart';
+import 'password_page.dart';
 import 'photos.dart';
+import 'platform_media.dart';
 import 'posts.dart';
 import 'queries.dart';
+import 'updater.dart';
 
 class DirectoryPage extends StatefulWidget {
   const DirectoryPage({super.key, this.toChat = false});
@@ -518,6 +523,113 @@ class SettingsPage extends StatelessWidget {
               'Bài viết đã lưu',
               () => push(context, const SavedPosts()),
             ),
+            row(
+              LucideIcons.lock_keyhole,
+              'Đổi mật khẩu',
+              () => push(
+                context,
+                PasswordPage(save: ClassScope.password(context)),
+              ),
+            ),
+            if (appleBrowser && !installedWebApp)
+              row(
+                LucideIcons.square_plus,
+                'Cài A3 lên màn hình chính',
+                () => showInstallAppleSheet(context),
+              ),
+            const Divider(),
+            SwitchListTile.adaptive(
+              secondary: const Icon(
+                LucideIcons.message_circle_heart,
+                color: blue,
+              ),
+              title: Text('Bong bóng chat', style: ts(14.5, w: 600)),
+              subtitle: Text(
+                DeviceNotifier.supportsAndroidBubbles
+                    ? 'Hiện bong bóng kéo thả trong app và bong bóng Android 11+ khi có tin mới'
+                    : 'Hiện bong bóng kéo thả trong app khi có tin nhắn mới',
+                style: ts(12, color: muted),
+              ),
+              value: s.bubblesEnabled,
+              onChanged: (v) async {
+                s.setBubblesEnabled(v);
+                if (v && DeviceNotifier.supportsSystemAlerts) {
+                  await DeviceNotifier.requestPermission();
+                }
+              },
+            ),
+            SwitchListTile.adaptive(
+              secondary: const Icon(LucideIcons.bell_ring, color: blue),
+              title: Text('Thông báo trên điện thoại', style: ts(14.5, w: 600)),
+              subtitle: Text(
+                DeviceNotifier.supportsSystemAlerts
+                    ? 'Báo chuông/banner khi có tin nhắn, bình luận hoặc tin lớp mới'
+                    : 'Hiện thông báo nổi khi đang mở ứng dụng A3',
+                style: ts(12, color: muted),
+              ),
+              value: s.alertsEnabled,
+              onChanged: (v) async {
+                s.setAlertsEnabled(v);
+                if (v && DeviceNotifier.supportsSystemAlerts) {
+                  final ok = await DeviceNotifier.requestPermission();
+                  if (context.mounted) {
+                    toast(
+                      context,
+                      ok ? 'Đã bật quyền thông báo trên thiết bị.' : 'Hãy cấp quyền Thông báo trong Cài đặt nếu máy chưa cho phép.',
+                    );
+                  }
+                }
+              },
+            ),
+            if (DeviceNotifier.supportsAndroidBubbles)
+              row(
+                LucideIcons.sliders_horizontal,
+                'Bật bong bóng ngoài app (Android)',
+                DeviceNotifier.openBubbleSettings,
+              ),
+            row(
+              LucideIcons.bell_dot,
+              'Gửi thử thông báo & bong bóng',
+              () async {
+                if (DeviceNotifier.supportsSystemAlerts) {
+                  final granted = await DeviceNotifier.requestPermission();
+                  await DeviceNotifier.showChat(
+                    roomId: 'class',
+                    peerId: null,
+                    title: 'Nhóm lớp 12A3',
+                    sender: s.me.short,
+                    body: 'Thử nghiệm thông báo và bong bóng chat A3!',
+                    bubble: s.bubblesEnabled,
+                    autoExpand: false,
+                    avatar: s.me.avatar,
+                  );
+                  if (context.mounted) {
+                    toast(
+                      context,
+                      granted ? 'Đã gửi thử thông báo và bong bóng chat.' : 'Chưa có quyền thông báo hệ thống — đã bật bong bóng trong app.',
+                    );
+                  }
+                } else {
+                  toast(context, 'Đã bật thử bong bóng chat nhóm lớp 12A3.');
+                }
+                s.pinBubble('class');
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(LucideIcons.refresh_cw, color: blue),
+              title: Text('Kiểm tra cập nhật', style: ts(14.5, w: 600)),
+              subtitle: Text(
+                'Phiên bản hiện tại: $appVersion',
+                style: ts(12, color: muted),
+              ),
+              trailing: const Icon(
+                LucideIcons.chevron_right,
+                size: 18,
+                color: muted,
+              ),
+              onTap: () => checkAndPromptUpdate(context, manual: true),
+            ),
             if (s.admin)
               row(
                 LucideIcons.shield_check,
@@ -529,7 +641,7 @@ class SettingsPage extends StatelessWidget {
               if (await confirm(
                     context,
                     'Đăng xuất khỏi A3?',
-                    'Lần sau, bạn chỉ cần nhập họ tên và số báo danh để vào lớp.',
+                    'Lần sau, hãy chọn “Đã có mật khẩu” rồi nhập họ tên, số báo danh và mật khẩu.',
                     button: 'Đăng xuất',
                   ) &&
                   context.mounted) {

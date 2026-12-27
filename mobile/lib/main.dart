@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -8,9 +9,13 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'backend.dart';
+import 'chat_bubble.dart';
 import 'core.dart';
 import 'design.dart';
 import 'home.dart';
+import 'install_apple.dart';
+import 'password_page.dart';
+import 'platform_media.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +44,22 @@ class _Start extends StatefulWidget {
 }
 
 class _StartState extends State<_Start> {
-  late Future<void> init = bootstrap();
+  late Future<void> init = initialize();
+  bool returning = false;
+  Future<void> initialize() async {
+    // Decode the WebP while Firebase starts. Some WebKit versions defer a
+    // standalone image repaint until a gesture if it arrives after the form.
+    await Future.wait([
+      bootstrap(),
+      if (kIsWeb)
+        precacheImage(
+          const AssetImage('assets/campus.webp'),
+          context,
+          onError: (_, _) {},
+        ).timeout(const Duration(seconds: 6), onTimeout: () {}),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<void>(
     future: init,
@@ -47,7 +67,7 @@ class _StartState extends State<_Start> {
       if (s.hasError) {
         return Problem(
           title: explain(s.error!),
-          retry: () => setState(() => init = bootstrap()),
+          retry: () => setState(() => init = initialize()),
         );
       }
       if (s.connectionState != ConnectionState.done) return const Waiting();
@@ -58,8 +78,14 @@ class _StartState extends State<_Start> {
             return const Waiting();
           }
           final user = data.data;
-          if (user == null) return LoginPage(onLogin: login);
-          return _SignedIn(key: ValueKey(user.uid), id: user.uid);
+          if (user == null) {
+            return LoginPage(onLogin: login, returning: returning);
+          }
+          return _SignedIn(
+            key: ValueKey(user.uid),
+            id: user.uid,
+            onMode: (value) => returning = value,
+          );
         },
       );
     },
@@ -67,8 +93,9 @@ class _StartState extends State<_Start> {
 }
 
 class _SignedIn extends StatefulWidget {
-  const _SignedIn({super.key, required this.id});
+  const _SignedIn({super.key, required this.id, required this.onMode});
   final String id;
+  final ValueChanged<bool> onMode;
   @override
   State<_SignedIn> createState() => _SignedInState();
 }
@@ -78,7 +105,7 @@ class _SignedInState extends State<_SignedIn> {
   final nav = GlobalKey<NavigatorState>();
   Timer? timeout;
   bool slow = false;
-  bool leaving = false;
+  bool leaving = false, sealing = false;
   String? signOutError;
   @override
   void initState() {
@@ -101,8 +128,42 @@ class _SignedInState extends State<_SignedIn> {
     setState(_init);
   }
 
+  Future<void> savePassword(String? current, String next) async {
+    try {
+      await replacePassword(
+        uid: widget.id,
+        current: current,
+        next: next,
+        beforeCutoff: () async {
+          if (!mounted) throw const UserIssue('Hãy đăng nhập lại.');
+          timeout?.cancel();
+          widget.onMode(true);
+          setState(() => sealing = true);
+          // Release private page streams before invalidating this session.
+          await Future.wait([
+            store.close(),
+            WidgetsBinding.instance.endOfFrame,
+          ]);
+        },
+      );
+      if (mounted) {
+        sealing = false;
+        again();
+      }
+    } catch (e) {
+      if (!sealing) rethrow;
+      if (mounted) {
+        setState(() {
+          sealing = false;
+          signOutError = explain(e);
+        });
+      }
+    }
+  }
+
   Future<void> leave() async {
-    if (leaving) return;
+    if (leaving || sealing) return;
+    widget.onMode(!store.needsPassword || signOutError != null);
     timeout?.cancel();
     setState(() {
       leaving = true;
@@ -134,11 +195,12 @@ class _SignedInState extends State<_SignedIn> {
   Widget build(BuildContext context) => ClassScope(
     store: store,
     onSignOut: leave,
+    onPassword: savePassword,
     child: Builder(
       builder: (context) {
-        if (leaving) return const Waiting();
+        if (leaving || sealing) return const Waiting();
         if (signOutError != null) {
-          return Problem(title: signOutError!, retry: leave);
+          return Problem(title: signOutError!, signOut: leave);
         }
         final s = of(context);
         if (s.revoked) {
@@ -146,6 +208,15 @@ class _SignedInState extends State<_SignedIn> {
             title: 'Tài khoản này chưa được phép vào lớp.',
             signOut: leave,
           );
+        }
+        if (s.oldSession) {
+          return Problem(
+            title: 'Mật khẩu đã thay đổi. Hãy đăng nhập lại.',
+            signOut: leave,
+          );
+        }
+        if (s.needsPassword && s.failure == null) {
+          return PasswordPage(save: savePassword, onSignOut: leave);
         }
         if (!s.allowed || s.failure != null) {
           if (s.failure != null || slow) {
@@ -169,10 +240,13 @@ class _SignedInState extends State<_SignedIn> {
                 onPopWithResult: (_) {
                   nav.currentState?.maybePop();
                 },
-                child: Navigator(
-                  key: nav,
-                  onGenerateRoute: (_) =>
-                      MaterialPageRoute<void>(builder: (_) => const Home()),
+                child: AppNotifyAndBubbleShell(
+                  nav: nav,
+                  child: Navigator(
+                    key: nav,
+                    onGenerateRoute: (_) =>
+                        MaterialPageRoute<void>(builder: (_) => const Home()),
+                  ),
                 ),
               ),
             ),
@@ -220,23 +294,30 @@ class Problem extends StatelessWidget {
   );
 }
 
-typedef LoginCallback = Future<void> Function(String name, String number);
+typedef LoginCallback = Future<void> Function(
+  String name,
+  String number,
+  String? password,
+);
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onLogin});
+  const LoginPage({super.key, required this.onLogin, this.returning = false});
   final LoginCallback onLogin;
+  final bool returning;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
   final name = TextEditingController(), sbd = TextEditingController();
+  final password = TextEditingController();
+  late bool returning = widget.returning;
   final form = GlobalKey<FormState>();
   bool busy = false, hideNumber = true;
   String? error;
   @override
   void dispose() {
-    for (final v in [name, sbd]) {
+    for (final v in [name, sbd, password]) {
       v.dispose();
     }
     super.dispose();
@@ -250,7 +331,11 @@ class _LoginPageState extends State<LoginPage> {
       error = null;
     });
     try {
-      await widget.onLogin(name.text.trim(), sbd.text);
+      await widget.onLogin(
+        name.text.trim(),
+        sbd.text,
+        returning ? password.text : null,
+      );
     } catch (e) {
       if (mounted) setState(() => error = explain(e));
     } finally {
@@ -262,12 +347,45 @@ class _LoginPageState extends State<LoginPage> {
     if (error != null) setState(() => error = null);
   }
 
+  void mode(bool existing) {
+    if (busy || existing == returning) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      password.clear();
+      returning = existing;
+      error = null;
+    });
+  }
+
+  Widget _choice(bool existing) {
+    final active = returning == existing;
+    return Expanded(
+      child: Semantics(
+        selected: active,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            shape: shape(12),
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            minimumSize: const Size(0, 41),
+            backgroundColor: active ? Colors.white : Colors.transparent,
+          ),
+          onPressed: busy ? null : () => mode(existing),
+          child: Text(
+            existing ? 'Đã có mật khẩu' : 'Lần đầu vào lớp',
+            textAlign: TextAlign.center,
+            style: ts(13, w: 700, color: active ? blue : muted),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _panel(double pad) => Container(
     decoration: const BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
-    padding: EdgeInsets.fromLTRB(pad, 26, pad, 18),
+    padding: EdgeInsets.fromLTRB(pad, 22, pad, 16),
     child: Form(
       key: form,
       child: Column(
@@ -323,7 +441,20 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ],
-          gap(24),
+          if (appleBrowser && !installedWebApp) ...[
+            gap(15),
+            const InstallAppleBanner(),
+          ],
+          gap(18),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xffedf1f8),
+              borderRadius: radius(16),
+            ),
+            padding: const EdgeInsets.all(4),
+            child: Row(children: [_choice(false), _choice(true)]),
+          ),
+          gap(17),
           _label('Họ và tên'),
           gap(7),
           TextFormField(
@@ -335,7 +466,7 @@ class _LoginPageState extends State<LoginPage> {
             autocorrect: false,
             textInputAction: TextInputAction.next,
             decoration: field(
-              'Họ tên đầy đủ, có dấu hoặc không',
+              'Họ tên có dấu hoặc không',
               LucideIcons.user_round,
             ),
             validator: (v) =>
@@ -353,8 +484,13 @@ class _LoginPageState extends State<LoginPage> {
             autocorrect: false,
             enableSuggestions: false,
             obscureText: hideNumber,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => submit(),
+            textInputAction: returning
+                ? TextInputAction.next
+                : TextInputAction.done,
+            onFieldSubmitted: (_) {
+              if (!returning) submit();
+            },
+            autofillHints: null,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(8),
@@ -372,11 +508,50 @@ class _LoginPageState extends State<LoginPage> {
             validator: (v) =>
                 v?.length == 8 ? null : 'Số báo danh gồm 8 chữ số.',
           ),
-          gap(8),
-          Text(
-            'Dùng SBD trong danh sách lớp, khác với số thứ tự.',
-            style: ts(12, color: muted),
-          ),
+          if (returning) ...[
+            gap(15),
+            _label('Mật khẩu'),
+            gap(7),
+            PasswordField(
+              key: const ValueKey('password'),
+              controller: password,
+              label: 'Nhập mật khẩu của bạn',
+              enabled: !busy,
+              onChanged: clearError,
+              onSubmit: submit,
+              validator: (v) =>
+                  (v ?? '').isEmpty ? 'Nhập mật khẩu của bạn.' : null,
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: busy
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Quên mật khẩu?'),
+                          content: const Text(
+                            'Liên hệ trực tiếp quản trị lớp để xác nhận danh tính và đặt lại mật khẩu. Đừng gửi mật khẩu cũ cho ai.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Đã hiểu'),
+                            ),
+                          ],
+                        ),
+                      ),
+                child: const Text('Quên mật khẩu?'),
+              ),
+            ),
+          ] else ...[
+            gap(8),
+            Text(
+              'Dùng SBD trong danh sách lớp, khác với số thứ tự. Bạn sẽ đặt mật khẩu ở bước tiếp theo.',
+              style: ts(12, color: muted),
+            ),
+          ],
           if (error != null) ...[
             gap(10),
             Semantics(
@@ -384,7 +559,7 @@ class _LoginPageState extends State<LoginPage> {
               child: Text(error!, style: ts(13, color: danger, w: 600)),
             ),
           ],
-          gap(24),
+          gap(returning ? 6 : 19),
           Container(
             decoration: BoxDecoration(
               boxShadow: [
@@ -405,7 +580,7 @@ class _LoginPageState extends State<LoginPage> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('Vào lớp'),
+                          Text(returning ? 'Vào lớp' : 'Tiếp tục'),
                           gap(10),
                           const Icon(LucideIcons.arrow_right, size: 20),
                         ],
@@ -413,7 +588,7 @@ class _LoginPageState extends State<LoginPage> {
               ),
             ),
           ),
-          gap(19),
+          gap(15),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -432,7 +607,7 @@ class _LoginPageState extends State<LoginPage> {
     ),
   );
   Widget _label(String s) => Text(s, style: ts(13.5, w: 700));
-  Widget _hero({required bool wide}) => Stack(
+  Widget _hero({required bool compact}) => Stack(
     fit: StackFit.expand,
     children: [
       ColoredBox(
@@ -440,26 +615,52 @@ class _LoginPageState extends State<LoginPage> {
         child: Image.asset(
           'assets/campus.webp',
           fit: BoxFit.cover,
-          alignment: wide ? Alignment.bottomCenter : const Alignment(0, -.36),
+          alignment: const Alignment(0, -.36),
+        ),
+      ),
+      const Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 66,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x50082866), Color(0x00082866)],
+            ),
+          ),
         ),
       ),
       Positioned(
-        top: wide ? 28 : 10,
-        left: wide ? 28 : 21,
+        top: 10,
+        left: 21,
         child: SafeArea(
           bottom: false,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const WordMark(light: true),
-              gap(9),
-              Container(height: 18, width: 1, color: Colors.white54),
-              gap(10),
-              Text('2026 – 2027', style: ts(12.5, w: 700, color: Colors.white)),
+              if (!compact) ...[
+                gap(9),
+                Container(height: 18, width: 1, color: Colors.white54),
+                gap(10),
+                Text(
+                  '2026 – 2027',
+                  style: ts(12.5, w: 700, color: Colors.white),
+                ),
+              ],
             ],
           ),
         ),
       ),
+      if (appleBrowser && !installedWebApp)
+        const Positioned(
+          top: 8,
+          right: 16,
+          child: SafeArea(bottom: false, child: InstallApple()),
+        ),
     ],
   );
   @override
@@ -497,6 +698,12 @@ class _LoginPageState extends State<LoginPage> {
                           left: 38,
                           child: const WordMark(light: true),
                         ),
+                        if (appleBrowser && !installedWebApp)
+                          const Positioned(
+                            top: 21,
+                            right: 26,
+                            child: InstallApple(),
+                          ),
                         if (c.maxHeight > 500)
                           Positioned(
                             top: mathMin(c.maxHeight * .17, 145),
@@ -554,10 +761,9 @@ class _LoginPageState extends State<LoginPage> {
               ],
             );
           }
-          final h = (MediaQuery.sizeOf(context).height * .418).clamp(
-            182.0,
-            392.0,
-          );
+          final h =
+              (MediaQuery.sizeOf(context).height - (returning ? 550 : 466))
+                  .clamp(166.0, 392.0);
           return SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             child: Center(
@@ -567,7 +773,10 @@ class _LoginPageState extends State<LoginPage> {
                   top: false,
                   child: Stack(
                     children: [
-                      SizedBox(height: h, child: _hero(wide: false)),
+                      SizedBox(
+                        height: h,
+                        child: _hero(compact: h < 240 || c.maxWidth < 350),
+                      ),
                       Padding(
                         padding: EdgeInsets.only(top: h - 31),
                         child: _panel(c.maxWidth < 360 ? 19 : 25),

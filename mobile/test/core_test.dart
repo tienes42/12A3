@@ -1,11 +1,33 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:lop12a3/core.dart';
 import 'package:lop12a3/photos.dart';
+import 'package:lop12a3/stickers.dart';
+import 'package:lop12a3/updater_model.dart';
 
 void main() {
+  test('Passwords must be distinct from the initial format', () {
+    for (final bad in [
+      'abcd12',
+      '1234567890',
+      'abcdefghij',
+      'abcdefgh1 ',
+      'a' * 64,
+    ]) {
+      expect(passwordIssue(bad), isNotNull);
+    }
+    expect(passwordIssue('Cây xanh 2027'), isNull);
+    expect(passwordIssue('võ 123456789'), isNull);
+    final at = DateTime.utc(2027, 1, 5, 9, 0, 1, 50);
+    expect(sessionAfter(null, at), isFalse);
+    expect(sessionAfter(at, null), isFalse);
+    expect(sessionAfter(at, at), isFalse);
+    expect(sessionAfter(at.subtract(const Duration(seconds: 1)), at), isFalse);
+    expect(sessionAfter(at.add(const Duration(seconds: 1)), at), isTrue);
+  });
   test(
     'Vietnamese names match the provisioner and preserve SBD leading zeroes',
     () {
@@ -110,5 +132,44 @@ void main() {
     );
     final png = img.encodePng(img.Image(width: 45, height: 32));
     await expectLater(compressImage(png, 1, 24), throwsA(isA<UserIssue>()));
+  });
+  test('Sticker codes validate and all 24 built-in assets exist', () {
+    expect(validStickerCode(''), isTrue);
+    expect(validStickerCode('builtin:meo:ok'), isTrue);
+    expect(validStickerCode('custom:AbCdEfGhIj1234567890'), isTrue);
+    expect(validStickerCode('custom:short'), isFalse);
+    expect(validStickerCode('builtin:BAD:UPPER'), isFalse);
+    var count = 0;
+    for (final pack in builtInStickerPacks) {
+      for (final item in pack.items) {
+        count++;
+        expect(validStickerCode(item.code), isTrue);
+        expect(builtInStickerAsset(item.code), item.asset);
+        expect(File(item.asset).existsSync(), isTrue);
+      }
+    }
+    expect(count, 24);
+  });
+  test('Release update parser selects best ABI and validates SHA-256', () {
+    final goodSha = 'a' * 64;
+    final raw =
+        '''
+{
+  "version": "1.3.0",
+  "build_number": ${appBuild + 1},
+  "notes": "Bản mới",
+  "apks": {
+    "arm64-v8a": {"url": "https://github.com/tienes42/12A3/releases/download/v1.3.0/arm64.apk", "sha256": "$goodSha", "size": 25000000},
+    "armeabi-v7a": {"url": "https://github.com/tienes42/12A3/releases/download/v1.3.0/v7a.apk", "sha256": "$goodSha", "size": 23000000},
+    "bad": {"url": "http://insecure.example/x.apk", "sha256": "short", "size": 10}
+  }
+}
+''';
+    final rel = parseReleaseUpdate(raw)!;
+    expect(rel.isNewer, isTrue);
+    expect(rel.apks.containsKey('bad'), isFalse);
+    expect(rel.pickFor(['arm64-v8a', 'armeabi-v7a'])?.abi, 'arm64-v8a');
+    expect(rel.pickFor(['armeabi-v7a'])?.abi, 'armeabi-v7a');
+    expect(rel.pickFor(['x86_64'])?.abi, 'arm64-v8a');
   });
 }

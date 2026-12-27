@@ -262,10 +262,11 @@ class _MomentCameraState extends State<MomentCamera>
     }
   }
 
-  Future<void> _capture({bool gallery = false}) async {
-    if (!_visible || _busy || _seconds > 0 || (!gallery && !_ready)) return;
+  Future<void> _capture({bool gallery = false, bool system = false}) async {
+    final picker = gallery || system;
+    if (!_visible || _busy || _seconds > 0 || (!picker && !_ready)) return;
     final c = _lens;
-    if (_delay && !gallery) {
+    if (_delay && !picker) {
       final timer = ++_timerId;
       for (int i = 3; i > 0; i--) {
         setState(() => _seconds = i);
@@ -279,10 +280,10 @@ class _MomentCameraState extends State<MomentCamera>
     });
     XFile? capture;
     try {
-      if (gallery) {
+      if (picker) {
         unawaited(_sync());
         capture = await ImagePicker().pickImage(
-          source: ImageSource.gallery,
+          source: system ? ImageSource.camera : ImageSource.gallery,
           maxWidth: 1920,
           maxHeight: 1920,
           requestFullMetadata: false,
@@ -296,7 +297,7 @@ class _MomentCameraState extends State<MomentCamera>
       final jpeg = await photo(
         capture,
         square: true,
-        mirror: !gallery && !kIsWeb && _direction == CameraLensDirection.front,
+        mirror: !picker && !kIsWeb && _direction == CameraLensDirection.front,
       );
       if (!mounted || !widget.active) return;
       final sent = await widget.onReview(jpeg);
@@ -315,7 +316,9 @@ class _MomentCameraState extends State<MomentCamera>
         );
       }
     } finally {
-      if (!gallery && capture != null) await discardCapture(capture);
+      if ((!gallery || kIsWeb) && capture != null) {
+        await discardCapture(capture);
+      }
       if (mounted) {
         setState(() => _busy = false);
         _sync();
@@ -411,13 +414,30 @@ class _MomentCameraState extends State<MomentCamera>
               textAlign: TextAlign.center,
             ),
             gap(15),
-            OutlinedButton(
-              onPressed: _retry,
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Colors.white30),
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Thử lại'),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 9,
+              runSpacing: 8,
+              children: [
+                if (kIsWeb)
+                  FilledButton.icon(
+                    onPressed: _busy ? null : () => _capture(system: true),
+                    icon: const Icon(LucideIcons.camera, size: 17),
+                    label: const Text('Chụp ảnh'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: yellow,
+                      foregroundColor: ink,
+                    ),
+                  ),
+                OutlinedButton(
+                  onPressed: _retry,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: Colors.white30),
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text('Thử lại'),
+                ),
+              ],
             ),
           ],
         ),

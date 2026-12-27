@@ -5,8 +5,16 @@ service cloud.firestore {
     function authorized(person) {
       return get(/databases/$(database)/documents/access/$(person)).data.enabled == true;
     }
+    // The initial name/SBD session can see its own access record only. A
+    // token refreshed from an old session keeps its original auth_time.
+    function freshSession(a) {
+      return a.enabled == true && a.get('passwordSetAt', null) is timestamp
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.auth_time * 1000 > a.passwordSetAt.toMillis();
+    }
     function member() {
-      return request.auth != null && authorized(uid());
+      return request.auth != null
+        && freshSession(get(/databases/$(database)/documents/access/$(uid())).data);
     }
     function admin() {
       return get(/databases/$(database)/documents/access/$(uid())).data.admin == true;
@@ -19,6 +27,18 @@ service cloud.firestore {
     }
     function validDay(s) {
       return s is string && s.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+    function validSticker(s) {
+      return s is string && (s == ''
+        || s.matches('^builtin:[a-z0-9_]{1,12}:[a-z0-9_]{1,16}$')
+        || (s.matches('^custom:[A-Za-z0-9]{20}$')
+          && exists(/databases/$(database)/documents/stickers/$(s.split(':')[1]))));
+    }
+    function validStickerDoc(d) {
+      return d.keys().hasOnly(['author','at','label','data'])
+        && d.author == uid() && d.at == request.time
+        && text(d.label,24)
+        && d.data is bytes && d.data.size() > 0 && d.data.size() <= 98304;
     }
     function post(p) { return get(/databases/$(database)/documents/posts/$(p)).data; }
     function afterPost(p) { return getAfter(/databases/$(database)/documents/posts/$(p)).data; }
@@ -43,8 +63,16 @@ service cloud.firestore {
         && (d.kind == 'memory' ? validDay(d.when) : d.when == '');
     }
     match /access/{person} {
-      // The membership list is managed with the administrative SDK only.
+      // Only the server can create accounts, set roles, suspend or reset.
       allow get: if request.auth != null && uid() == person;
+      allow update: if request.auth != null && uid() == person
+        && resource.data.enabled == true && changedOnly(['passwordSetAt'])
+        && request.resource.data.passwordSetAt == request.time
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.auth_time * 1000 > request.time.toMillis() - 300000
+        && (!('resetAt' in resource.data)
+          || request.auth.token.auth_time * 1000 > resource.data.resetAt.toMillis())
+        && (!('passwordSetAt' in resource.data) || freshSession(resource.data));
       match /alerts/{key} {
         function isComment(a) {
           let c = getAfter(/databases/$(database)/documents/posts/$(a.post)/comments/$(a.target)).data;
@@ -99,11 +127,16 @@ service cloud.firestore {
         allow delete: if member() && canRemove(post(p));
       }
       match /comments/{comment} {
+        function validComment(d) {
+          let sticker = d.get('sticker', '');
+          return d.keys().hasOnly(['author','at','text','sticker'])
+            && d.author == uid() && d.at == request.time
+            && text(d.text,800) && validSticker(sticker)
+            && (d.text.size() > 0 || sticker.size() > 0);
+        }
         allow read: if member() && exists(/databases/$(database)/documents/posts/$(p));
         allow create: if member() && docId(comment) && exists(/databases/$(database)/documents/posts/$(p))
-          && request.resource.data.keys().hasOnly(['author','at','text'])
-          && request.resource.data.author == uid() && request.resource.data.at == request.time
-          && text(request.resource.data.text,800) && request.resource.data.text.size() > 0;
+          && validComment(request.resource.data);
         allow delete: if member() && (uid() == resource.data.author || canRemove(post(p)));
       }
     }
@@ -113,6 +146,11 @@ service cloud.firestore {
         && request.resource.data.by == uid() && request.resource.data.at == request.time
         && docId(request.resource.data.post) && text(request.resource.data.text,500)
         && request.resource.data.text.size() > 0;
+    }
+    match /stickers/{id} {
+      allow read: if member();
+      allow create: if member() && docId(id) && validStickerDoc(request.resource.data);
+      allow delete: if member() && canRemove(resource.data);
     }
     match /rooms/{room} {
       function inRoom(d) { return room == 'class' || uid() in d.people; }
@@ -135,17 +173,23 @@ service cloud.firestore {
         function roomNow() { return get(/databases/$(database)/documents/rooms/$(room)).data; }
         function newMessage(d) {
           let r = getAfter(/databases/$(database)/documents/rooms/$(room)).data;
+          let sticker = d.get('sticker', '');
           return inRoom(r) && r.last == m && r.at == request.time && r.author == uid()
-            && d.keys().hasOnly(['author','at','text','photo','reply','recalled'])
+            && d.keys().hasOnly(['author','at','text','photo','reply','recalled','sticker'])
             && d.author == uid() && d.at == request.time && d.recalled == false
-            && text(d.text,2000) && smallImage(d.photo,256000) && (d.text.size() > 0 || d.photo != null)
+            && text(d.text,2000) && smallImage(d.photo,256000) && validSticker(sticker)
+            && (d.text.size() > 0 || d.photo != null || sticker.size() > 0)
             && (d.reply == '' || docId(d.reply));
+        }
+        function recalledMessage(d) {
+          return changedOnly(['recalled','text','photo','reply','sticker'])
+            && d.recalled == true && d.text == '' && d.photo == null
+            && d.reply == '' && d.get('sticker', '') == '';
         }
         allow read: if member() && (room == 'class' || inRoom(roomNow()));
         allow create: if member() && docId(m) && newMessage(request.resource.data);
         allow update: if member() && resource.data.author == uid() && inRoom(roomNow())
-          && changedOnly(['recalled','text','photo','reply']) && request.resource.data.recalled == true
-          && request.resource.data.text == '' && request.resource.data.photo == null && request.resource.data.reply == '';
+          && recalledMessage(request.resource.data);
       }
     }
   }

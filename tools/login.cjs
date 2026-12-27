@@ -23,7 +23,7 @@ function alias(name, number) {
   return digest(pair(name, number)).slice(0, 48) + '@login.a3.invalid';
 }
 
-// Independent encoding for Firebase Auth. It adds no secrecy beyond the input pair.
+// Temporary Firebase Auth credential, replaced when the member sets a password.
 function loginPassword(name, number) {
   return digest('a3/sign-in/v2|' + pair(name, number));
 }
@@ -34,8 +34,10 @@ function slip(row) {
     'Họ tên: ' + row.name,
     'Số báo danh: ' + row.sbd,
     '',
-    'Mở A3, nhập họ tên và đủ 8 chữ số báo danh, rồi nhấn “Vào lớp”.',
-    'Bạn có thể gõ họ tên không dấu. Giữ kín số báo danh của bạn.',
+    'Mở A3, chọn “Lần đầu vào lớp”, nhập họ tên và đủ 8 chữ số báo danh.',
+    'Nhấn “Tiếp tục” rồi tự đặt mật khẩu có ít nhất 10 ký tự, gồm chữ và số.',
+    'Những lần sau chọn “Đã có mật khẩu”. Tên có dấu hay không dấu đều được.',
+    'Giữ kín SBD và mật khẩu. Nếu ai khác đã đặt trước, báo trực tiếp cho quản trị lớp.',
     '',
   ].join('\r\n');
 }

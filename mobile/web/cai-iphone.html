@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1553d2">
+  <meta name="description" content="Hướng dẫn cài A3 lên màn hình chính iPhone cho lớp 12A3">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="A3">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Cài A3 trên iPhone · 12A3</title>
+  <style>
+    :root {
+      --blue: #1553d2;
+      --blue-dark: #0e3d9e;
+      --blue-soft: #eaf1ff;
+      --yellow: #ffd23f;
+      --ink: #101d38;
+      --muted: #526583;
+      --paper: #f3f6fc;
+      --line: #e2e9f5;
+      --warn-bg: #fff6dc;
+      --warn-border: #efc865;
+      --warn-ink: #6a4500;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overscroll-behavior-y: none;
+    }
+    .hero {
+      background: linear-gradient(160deg, #1858db 0%, #1041ac 100%);
+      color: #fff;
+      padding: calc(env(safe-area-inset-top, 0px) + 22px) 20px 52px;
+    }
+    .hero-inner, .wrap {
+      max-width: 480px;
+      margin: 0 auto;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .brand img {
+      width: 60px;
+      height: 60px;
+      border-radius: 16px;
+      box-shadow: 0 10px 24px rgba(5, 22, 66, 0.28);
+      background: #fff;
+      flex: none;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      margin-bottom: 5px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.2;
+      letter-spacing: -0.4px;
+      font-weight: 800;
+    }
+    .sub {
+      margin: 6px 0 0;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 14px;
+    }
+    .wrap {
+      padding: 0 16px calc(env(safe-area-inset-bottom, 0px) + 28px);
+      margin-top: -32px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 24px;
+      padding: 20px;
+      box-shadow: 0 14px 36px rgba(16, 29, 56, 0.08);
+      margin-bottom: 14px;
+    }
+    .alert {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      color: var(--warn-ink);
+      border-radius: 18px;
+      padding: 15px 16px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert strong { display: block; font-size: 15px; margin-bottom: 4px; }
+    .alert p { margin: 0 0 12px; font-size: 13.5px; }
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      width: 100%;
+      border: 0;
+      border-radius: 16px;
+      padding: 14px 18px;
+      font: 700 15px/1.2 inherit;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.985); }
+    .btn-primary {
+      background: var(--blue);
+      color: #fff;
+      box-shadow: 0 10px 22px rgba(21, 83, 210, 0.24);
+    }
+    .btn-warn {
+      background: #8a5a00;
+      color: #fff;
+    }
+    .btn-soft {
+      background: var(--blue-soft);
+      color: var(--blue);
+      margin-top: 10px;
+    }
+    .sec-title {
+      margin: 0 0 14px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+    }
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 14px;
+    }
+    .step {
+      display: flex;
+      gap: 13px;
+      align-items: flex-start;
+    }
+    .step-ic {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--blue-soft);
+      color: var(--blue);
+      display: grid;
+      place-items: center;
+      flex: none;
+      position: relative;
+    }
+    .step-num {
+      position: absolute;
+      top: -5px;
+      left: -5px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      border: 2px solid #fff;
+    }
+    .step h2 {
+      margin: 0 0 2px;
+      font-size: 14.5px;
+      font-weight: 700;
+    }
+    .step p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .pill {
+      display: inline-block;
+      background: #edf2fb;
+      color: var(--ink);
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 7px;
+      font-size: 12.5px;
+    }
+    .note-box {
+      background: #f7f9fe;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 13px 14px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+    .note-box strong { color: var(--ink); }
+    .faq { display: grid; gap: 11px; }
+    .faq div {
+      border-top: 1px solid var(--line);
+      padding-top: 11px;
+    }
+    .faq div:first-child { border-top: 0; padding-top: 0; }
+    .faq b { display: block; font-size: 14px; margin-bottom: 2px; }
+    .faq span { font-size: 13.3px; color: var(--muted); }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+      transform: translateX(-50%) translateY(16px);
+      background: var(--ink);
+      color: #fff;
+      padding: 11px 16px;
+      border-radius: 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+      z-index: 20;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .url-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--paper);
+      border: 1px dashed #b9c9e8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      color: var(--blue-dark);
+      word-break: break-all;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <img src="apple-touch-icon.png" alt="Biểu tượng A3" width="60" height="60">
+        <div>
+          <span class="badge">LỚP 12A3 · 2026 – 2027</span>
+          <h1>Cài A3 trên iPhone</h1>
+          <p class="sub">Thêm A3 vào Màn hình chính để mở trực tiếp từ biểu tượng của lớp.</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <div id="inAppAlert" class="alert" role="alert">
+        <strong>Bạn đang mở trong Zalo, Messenger hoặc trình duyệt khác Safari</strong>
+        <p>Chạm nút dưới để sao chép liên kết. Mở <b>Safari</b> và dán vào thanh địa chỉ để thêm A3 vào Màn hình chính.</p>
+        <button id="copyPrimary" type="button" class="btn btn-warn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Sao chép liên kết để mở bằng Safari
+        </button>
+      </div>
+
+      <div id="androidAlert" class="alert" style="background:#edf4ff;border-color:#bfd6ff;color:#12388a;">
+        <strong>Mở A3 trên Android hoặc máy tính</strong>
+        <p>Dùng nút bên dưới để mở bản web. Trên Android, bạn cũng có thể <a id="apkLink" href="https://github.com/tienes42/12A3/releases/download/v1.2.1/A3-1.2.1.apk" style="color:inherit;font-weight:700">tải A3-1.2.1.apk</a> và chọn Cài đặt hoặc Cập nhật.</p>
+      </div>
+
+      <a class="btn btn-primary" href="/">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        Mở ứng dụng A3 ngay
+      </a>
+      <button id="copyBtn" type="button" class="btn btn-soft">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Sao chép liên kết A3
+      </button>
+      <div id="urlBox" class="url-box">https://a3-86a26.web.app/</div>
+    </section>
+
+    <section class="card">
+      <h2 class="sec-title">3 bước cài biểu tượng A3 trên iPhone</h2>
+      <ol class="steps">
+        <li class="step">
+          <div class="step-ic" aria-hidden="true">
+            <span class="step-num">1</span>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          </div>
+          <div>
+            <h2>Mở trang A3 bằng Safari</h2>
+            <p>Nếu đang mở từ Zalo hoặc Messenger, bấm <span class="pill">Sao chép liên kết A3</span> ở trên rồi mở ứng dụng <b>Safari</b> và dán vào thanh địa chỉ. Hoặc bấm nút <b>Mở ứng dụng A3 ngay</b> nếu bạn đã ở trong Safari.</p>
+          </div>
+        </li>
+        <li class="step">
+          <div class="step-ic" aria-hidden="true">
+            <span class="step-num">2</span>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          </div>
+          <div>
+            <h2>Chạm biểu tượng Chia sẻ ở thanh dưới</h2>
+            <p>Nhấn biểu tượng <b>ô vuông có mũi tên hướng lên</b> ở cạnh dưới Safari (hoặc chạm dấu <b>…</b> rồi chọn <span class="pill">Chia sẻ</span>).</p>
+          </div>
+        </li>
+        <li class="step">
+          <div class="step-ic" aria-hidden="true">
+            <span class="step-num">3</span>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+          </div>
+          <div>
+            <h2>Chọn “Thêm vào MH chính” rồi bấm Thêm</h2>
+            <p>Kéo xuống chọn <span class="pill">Thêm vào MH chính</span>, giữ bật <b>Mở dưới dạng ứng dụng web</b> (nếu có), rồi bấm <span class="pill">Thêm</span> ở góc trên phải.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2 class="sec-title">Lần đầu vào lớp 12A3</h2>
+      <div class="note-box">
+        Mở biểu tượng <strong>A3</strong> vừa hiện ngoài màn hình chính, chọn tab <strong>Lần đầu vào lớp</strong>, nhập đúng <strong>họ tên</strong> (có dấu hoặc không dấu) và đủ <strong>8 chữ số báo danh</strong> (giữ cả số 0 ở đầu). Tiếp theo tự đặt <strong>mật khẩu riêng ít nhất 10 ký tự</strong> gồm cả chữ và số. Khi đăng nhập lại, chọn <strong>Đã có mật khẩu</strong> rồi nhập họ tên, SBD và mật khẩu đã đặt.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="sec-title">Câu hỏi nhanh</h2>
+      <div class="faq">
+        <div>
+          <b>Có bị hết hạn sau 7 ngày không?</b>
+          <span>Không. A3 chạy qua Safari. Khi có phiên bản mới, hãy mở lại ứng dụng hoặc chạm “Cập nhật ngay” nếu được hỏi.</span>
+        </div>
+        <div>
+          <b>Tại sao nên cài ra màn hình chính thay vì mở trong Zalo?</b>
+          <span>Mở A3 từ Màn hình chính giúp bạn vào lớp trực tiếp và giữ đăng nhập trên thiết bị cá nhân.</span>
+        </div>
+        <div>
+          <b>Quên mật khẩu thì làm sao?</b>
+          <span>Nhắn trực tiếp quản trị lớp để xác nhận đúng bạn và đặt lại bước tạo mật khẩu mới. Không chia sẻ SBD hay mật khẩu cho người khác.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      if (standalone) {
+        window.location.replace('/');
+        return;
+      }
+      const appUrl = window.location.origin + '/';
+      document.getElementById('urlBox').textContent = appUrl;
+
+      const ua = navigator.userAgent || '';
+      const isApple = /iPad|iPhone|iPod/.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+      const inAppOrOther = isApple && (/Zalo|FBAN|FBAV|FBIOS|Messenger|Instagram|Line\/|TikTok|CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua) || !ua.includes('Safari'));
+      if (inAppOrOther) {
+        document.getElementById('inAppAlert').classList.add('show');
+      } else if (!isApple) {
+        document.getElementById('androidAlert').classList.add('show');
+      }
+
+      const toast = document.getElementById('toast');
+      let hideTimer;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+      }
+
+      async function copyUrl() {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(appUrl);
+            showToast('Đã sao chép liên kết A3. Mở Safari và dán vào nhé.');
+            return;
+          }
+        } catch (err) {
+          console.warn('navigator.clipboard unavailable:', err);
+        }
+        try {
+          const area = document.createElement('textarea');
+          area.value = appUrl;
+          area.setAttribute('readonly', '');
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.focus();
+          area.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(area);
+          if (ok) {
+            showToast('Đã sao chép liên kết A3. Mở Safari và dán vào nhé.');
+            return;
+          }
+        } catch (err) {
+          console.warn('execCommand copy unavailable:', err);
+        }
+        showToast('Hãy chạm giữ dòng liên kết bên dưới để sao chép.');
+      }
+
+      document.getElementById('copyBtn').addEventListener('click', copyUrl);
+      document.getElementById('copyPrimary').addEventListener('click', copyUrl);
+    })();
+  </script>
+</body>
+</html>

@@ -123,9 +123,15 @@ class ClassScope extends InheritedNotifier<ClassStore> {
     super.key,
     required ClassStore store,
     required this.onSignOut,
+    required this.onPassword,
     required super.child,
   }) : super(notifier: store);
   final Future<void> Function() onSignOut;
+  final Future<void> Function(String?, String) onPassword;
+
+  static Future<void> Function(String?, String) password(
+    BuildContext context,
+  ) => context.getInheritedWidgetOfExactType<ClassScope>()!.onPassword;
 
   static Future<void> signOut(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ClassScope>()!.onSignOut();

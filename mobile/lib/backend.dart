@@ -36,11 +36,16 @@ String explain(Object e) {
       'resource-exhausted' =>
         'Lớp đã chạm hạn mức Firebase. Vui lòng thử lại sau.',
       'too-many-requests' => 'Bạn thử quá nhiều lần. Hãy đợi một lát.',
+      'requires-recent-login' ||
+      'invalid-user-token' ||
+      'user-token-expired' => 'Đăng xuất rồi đăng nhập lại để tiếp tục.',
+      'weak-password' || 'password-does-not-meet-requirements' =>
+        'Hãy chọn mật khẩu dài hơn, có cả chữ và số.',
       'not-found' => 'Nội dung này đã bị gỡ.',
       'user-disabled' => 'Tài khoản đã tạm khóa. Hãy liên hệ quản trị lớp.',
       _ =>
         e is FirebaseAuthException
-            ? 'Họ tên hoặc số báo danh chưa đúng. Bạn kiểm tra lại nhé.'
+            ? 'Hãy kiểm tra lại họ tên, số báo danh và mật khẩu.'
             : 'Chưa thực hiện được. Vui lòng thử lại.',
     };
   }
@@ -78,7 +83,6 @@ FirebaseOptions? platformOptions() {
           : '1:123456789:android:0123456789abcdef',
       messagingSenderId: '123456789',
       projectId: 'demo-lop12a3',
-      authDomain: 'demo-lop12a3.firebaseapp.com',
     );
   }
   if ([project, sender, key, app].any((s) => s.isEmpty)) return null;
@@ -106,7 +110,17 @@ Future<void> bootstrap() async {
     await auth.useAuthEmulator(localHost, 9099, automaticHostMapping: false);
     db.useFirestoreEmulator(localHost, 8180, automaticHostMapping: false);
   }
-  if (kIsWeb) await auth.setPersistence(Persistence.SESSION);
+  if (kIsWeb) {
+    // An installed app has a dedicated session. Shared browser tabs only
+    // keep the login until that tab is closed.
+    try {
+      await auth.setPersistence(
+        installedWebApp ? Persistence.LOCAL : Persistence.SESSION,
+      );
+    } on FirebaseAuthException {
+      await auth.setPersistence(Persistence.NONE);
+    }
+  }
   try {
     await purgeClips();
   } catch (_) {
@@ -114,14 +128,101 @@ Future<void> bootstrap() async {
   }
 }
 
-Future<void> login(String name, String number) async {
+Future<void> login(String name, String number, String? password) async {
   if (fold(name).length < 3 || !RegExp(r'^\d{8}$').hasMatch(number)) {
     throw const UserIssue('Hãy nhập đầy đủ họ tên và 8 chữ số báo danh.');
   }
-  await auth.signInWithEmailAndPassword(
-    email: loginAlias(name, number),
-    password: loginPassword(name, number),
-  );
+  final initial = loginPassword(name, number);
+  if (password == initial) throw const UserIssue('Hãy chọn Lần đầu vào lớp.');
+  try {
+    await auth.signInWithEmailAndPassword(
+      email: loginAlias(name, number),
+      password: password ?? initial,
+    );
+  } on FirebaseAuthException catch (e) {
+    if ([
+      'wrong-password',
+      'user-not-found',
+      'invalid-credential',
+      'invalid-login-credentials',
+    ].contains(e.code)) {
+      throw UserIssue(
+        password == null
+            ? 'Kiểm tra họ tên và SBD. Nếu đã đặt mật khẩu, hãy chọn “Đã có mật khẩu”.'
+            : 'Họ tên, SBD hoặc mật khẩu chưa đúng.',
+      );
+    }
+    rethrow;
+  }
+}
+
+// Only Firebase Authentication receives passwords. Firestore gets one server
+// timestamp, used to invalidate every session started at or before that time.
+Future<void> replacePassword({
+  required String uid,
+  required String? current,
+  required String next,
+  required Future<void> Function() beforeCutoff,
+}) async {
+  final user = auth.currentUser;
+  if (user == null || user.uid != uid || user.email == null) {
+    throw const UserIssue('Phiên đã hết hạn. Hãy đăng nhập lại.');
+  }
+  final issue = passwordIssue(next);
+  if (issue != null) throw UserIssue(issue);
+  final ref = db.collection('access').doc(uid);
+  final email = user.email!;
+  if (current != null) {
+    try {
+      await user.reauthenticateWithCredential(
+        EmailAuthProvider.credential(email: email, password: current),
+      );
+    } on FirebaseAuthException catch (e) {
+      if ([
+        'wrong-password',
+        'invalid-credential',
+        'invalid-login-credentials',
+      ].contains(e.code)) {
+        throw const UserIssue('Mật khẩu hiện tại chưa đúng.');
+      }
+      rethrow;
+    }
+  } else {
+    // Reject a cached session whose refresh token was revoked on another phone.
+    final refreshed = await user.getIdTokenResult(true);
+    final issued = refreshed.issuedAtTime, entered = refreshed.authTime;
+    if (issued == null ||
+        entered == null ||
+        issued.difference(entered) > const Duration(minutes: 4, seconds: 30)) {
+      throw const UserIssue(
+        'Phiên đặt mật khẩu đã hết hạn. Chọn “Dùng tài khoản khác” rồi đăng nhập lại.',
+      );
+    }
+  }
+  final access = (await ref.get(const GetOptions(source: Source.server)))
+      .data();
+  if (access?['enabled'] != true ||
+      (access!.containsKey('passwordSetAt') != (current != null))) {
+    throw const UserIssue('Tài khoản đã thay đổi. Hãy đăng nhập lại.');
+  }
+  await user.updatePassword(next);
+  await beforeCutoff();
+  try {
+    await ref
+        .update({'passwordSetAt': nowStamp})
+        .timeout(const Duration(seconds: 15));
+    // Firebase auth_time has whole-second resolution. Let the backend cross
+    // the cutoff before asking Auth for a fresh sign-in, not just a token refresh.
+    await Future<void>.delayed(const Duration(milliseconds: 1150));
+    if (auth.currentUser?.uid != uid) {
+      throw const UserIssue('Phiên đã thay đổi.');
+    }
+    await auth.signInWithEmailAndPassword(email: email, password: next);
+  } catch (_) {
+    throw const UserIssue(
+      'Mật khẩu mới đã lưu. Hãy đăng xuất và dùng mật khẩu mới để tiếp tục.',
+    );
+  }
 }
 
 class Member {
@@ -210,6 +311,40 @@ class Post {
   };
 }
 
+class ClassSticker {
+  final String id, author, label;
+  final Uint8List data;
+  final DateTime? at;
+  const ClassSticker(this.id, this.author, this.label, this.data, this.at);
+  factory ClassSticker.from(Doc doc) {
+    final d = doc.data()!;
+    return ClassSticker(
+      doc.id,
+      d['author'] as String,
+      (d['label'] as String?) ?? '',
+      bytesOf(d['data']) ?? Uint8List(0),
+      dateOf(d['at']),
+    );
+  }
+}
+
+class LiveEvent {
+  const LiveEvent({
+    required this.id,
+    required this.kind,
+    required this.title,
+    required this.body,
+    this.sender = '',
+    this.roomId,
+    this.peerId,
+    this.postId,
+    this.avatar,
+  });
+  final String id, kind, title, body, sender;
+  final String? roomId, peerId, postId;
+  final Uint8List? avatar;
+}
+
 class Conversation {
   final String id, other, last, author;
   final DateTime? at;
@@ -248,6 +383,21 @@ class ClassStore extends ChangeNotifier {
   List<Conversation> get rooms => [?group, ...privateRooms];
   Conversation? chat(String room) =>
       rooms.where((r) => r.id == room).firstOrNull;
+  List<ClassSticker> stickers = [];
+  Map<String, ClassSticker> stickersById = {};
+  final _stickerCache = <String, Future<Uint8List?>>{};
+  final events = StreamController<LiveEvent>.broadcast();
+  bool bubblesEnabled = true;
+  bool alertsEnabled = true;
+  String? activeChatRoom;
+  String? pinnedBubbleRoom;
+  bool bubbleDismissed = false;
+  bool _seededGroup = false,
+      _seededPrivate = false,
+      _seededAlerts = false,
+      _seededNotices = false;
+  final Map<String, String> _knownRoomLast = {};
+  final Set<String> _knownAlertIds = {}, _knownNoticeIds = {};
   final Map<String, String> seen = {};
   String _key(String key) => 'a3.$uid.$key';
   bool unread(Conversation room) =>
@@ -266,6 +416,7 @@ class ClassStore extends ChangeNotifier {
   final _subs = <StreamSubscription<dynamic>>[];
   bool _closed = false;
   bool allowed = false, ready = false, revoked = false;
+  bool needsPassword = false, oldSession = false;
   Uint8List? albumCover;
   Object? failure;
   late final Ref access = db.collection('access').doc(uid);
@@ -296,6 +447,13 @@ class ClassStore extends ChangeNotifier {
 
   Future<void> start() async {
     try {
+      final user = auth.currentUser;
+      if (user == null || user.uid != uid) {
+        revoked = true;
+        changed();
+        return;
+      }
+      final signedAt = (await user.getIdTokenResult()).authTime;
       final keys = await prefs.getAll(allowList: null);
       for (final e in keys.entries) {
         if (e.key.startsWith(_key('')) && e.value is String) {
@@ -303,11 +461,20 @@ class ClassStore extends ChangeNotifier {
         }
       }
       alertTime = int.tryParse(seen['alerts'] ?? '') ?? 0;
+      bubblesEnabled = seen['pref.bubbles'] != '0';
+      alertsEnabled = seen['pref.alerts'] != '0';
       if (_closed) return;
       _listen(access.snapshots(includeMetadataChanges: true), (d) {
-        if (d.metadata.isFromCache) return;
+        if (d.metadata.isFromCache || d.metadata.hasPendingWrites) return;
         if (d.data()?['enabled'] != true) {
           revoked = true;
+          allowed = false;
+          return;
+        }
+        final stamp = dateOf(d.data()?['passwordSetAt']);
+        needsPassword = stamp == null && !allowed;
+        oldSession = !needsPassword && !sessionAfter(signedAt, stamp);
+        if (needsPassword || oldSession) {
           allowed = false;
           return;
         }
@@ -360,15 +527,91 @@ class ClassStore extends ChangeNotifier {
           .orderBy('at', descending: true)
           .limit(60)
           .snapshots(),
-      (s) => alerts = s.docs,
+      (s) {
+        alerts = s.docs;
+        if (!_seededAlerts) {
+          _seededAlerts = true;
+          for (final d in s.docs) {
+            _knownAlertIds.add(d.id);
+          }
+          return;
+        }
+        for (final d in s.docs) {
+          if (_knownAlertIds.add(d.id)) {
+            final data = d.data();
+            final by = data['by'] as String? ?? '';
+            if (by.isEmpty || by == uid) continue;
+            final sender = person(by);
+            final target = data['target'] as String? ?? '';
+            final postId = data['post'] as String? ?? '';
+            _emit(
+              LiveEvent(
+                id: 'alert_${d.id}',
+                kind: 'alert',
+                title: sender.name,
+                sender: sender.short,
+                body: target == 'heart'
+                    ? 'đã thả cảm xúc về bài viết của bạn'
+                    : 'đã bình luận về bài viết của bạn',
+                postId: postId,
+                avatar: sender.avatar,
+              ),
+            );
+          }
+        }
+      },
     );
     _listen(
       posts(kind: 'notice').limit(20).snapshots(includeMetadataChanges: true),
-      (s) => notices = s.docs.where(postReadable).map(Post.from).toList(),
+      (s) {
+        final list = s.docs.where(postReadable).map(Post.from).toList();
+        notices = list;
+        if (s.metadata.isFromCache) return;
+        if (!_seededNotices) {
+          _seededNotices = true;
+          for (final p in list) {
+            _knownNoticeIds.add(p.id);
+          }
+          return;
+        }
+        for (final p in list) {
+          if (_knownNoticeIds.add(p.id) && p.author != uid) {
+            final sender = person(p.author);
+            _emit(
+              LiveEvent(
+                id: 'notice_${p.id}',
+                kind: 'notice',
+                title: 'Thông báo lớp 12A3',
+                sender: sender.short,
+                body: p.text.isEmpty
+                    ? '${sender.short} vừa đăng thông báo'
+                    : p.text,
+                postId: p.id,
+                avatar: sender.avatar,
+              ),
+            );
+          }
+        }
+      },
     );
     _listen(
       access.collection('saved').orderBy('at', descending: true).snapshots(),
       (s) => saved = s.docs.map((d) => d.id).toSet(),
+    );
+    _listen(
+      db
+          .collection('stickers')
+          .orderBy('at', descending: true)
+          .limit(80)
+          .snapshots(),
+      (s) {
+        final list = s.docs
+            .map(ClassSticker.from)
+            .where((item) => item.data.isNotEmpty)
+            .toList();
+        stickers = list;
+        stickersById = {for (final item in list) item.id: item};
+      },
     );
     _listen(
       db
@@ -379,7 +622,7 @@ class ClassStore extends ChangeNotifier {
         // A new room has no read permission until its first batch is committed.
         // Keep existing conversations visible during subsequent sends.
         final known = privateRooms.map((room) => room.id).toSet();
-        privateRooms =
+        final list =
             s.docs
                 .where(
                   (d) => !d.metadata.hasPendingWrites || known.contains(d.id),
@@ -391,12 +634,131 @@ class ClassStore extends ChangeNotifier {
                   a.at?.millisecondsSinceEpoch ?? 0,
                 ),
               );
+        privateRooms = list;
+        if (s.metadata.isFromCache) return;
+        if (!_seededPrivate) {
+          _seededPrivate = true;
+          for (final r in list) {
+            _knownRoomLast[r.id] = r.last;
+          }
+          return;
+        }
+        for (final r in list) {
+          if (_knownRoomLast[r.id] != r.last) {
+            _knownRoomLast[r.id] = r.last;
+            _notifyRoom(r);
+          }
+        }
       },
     );
-    _listen(
-      db.doc('rooms/class').snapshots(),
-      (d) => group = d.exists ? Conversation.from(d, uid) : null,
+    _listen(db.doc('rooms/class').snapshots(), (d) {
+      final conv = d.exists ? Conversation.from(d, uid) : null;
+      group = conv;
+      if (d.metadata.isFromCache) return;
+      if (!_seededGroup) {
+        _seededGroup = true;
+        if (conv != null) _knownRoomLast[conv.id] = conv.last;
+        return;
+      }
+      if (conv != null && _knownRoomLast[conv.id] != conv.last) {
+        _knownRoomLast[conv.id] = conv.last;
+        _notifyRoom(conv);
+      }
+    });
+  }
+
+  void _emit(LiveEvent event) {
+    if (!_closed && !events.isClosed) events.add(event);
+  }
+
+  void _notifyRoom(Conversation r) {
+    if (r.author == uid || r.last.isEmpty) return;
+    if (seen[r.id] == r.last) return;
+    final sender = person(r.author);
+    final isClass = r.id == 'class';
+    if (bubblesEnabled) {
+      pinnedBubbleRoom = r.id;
+      bubbleDismissed = false;
+    }
+    unawaited(_emitChatWithPreview(r, sender, isClass));
+  }
+
+  Future<void> _emitChatWithPreview(
+    Conversation r,
+    Member sender,
+    bool isClass,
+  ) async {
+    var body = 'Đã gửi tin nhắn mới';
+    try {
+      final snap = await db
+          .collection('rooms')
+          .doc(r.id)
+          .collection('messages')
+          .doc(r.last)
+          .get();
+      final d = snap.data();
+      if (d != null) {
+        final text = (d['text'] as String?)?.trim() ?? '';
+        final sticker = (d['sticker'] as String?)?.trim() ?? '';
+        if (text.isNotEmpty) {
+          body = text;
+        } else if (sticker.isNotEmpty) {
+          body = 'Đã gửi một nhãn dán';
+        } else if (d['photo'] != null) {
+          body = 'Đã gửi một ảnh';
+        }
+      }
+    } catch (e) {
+      debugPrint('Room preview fetch skipped: $e');
+    }
+    _emit(
+      LiveEvent(
+        id: 'chat_${r.id}_${r.last}',
+        kind: 'chat',
+        title: isClass ? 'Nhóm lớp 12A3' : sender.name,
+        sender: sender.short,
+        body: isClass ? '${sender.short}: $body' : body,
+        roomId: r.id,
+        peerId: isClass ? null : r.other,
+        avatar: sender.avatar,
+      ),
     );
+  }
+
+  void setBubblesEnabled(bool value) {
+    if (_closed || bubblesEnabled == value) return;
+    bubblesEnabled = value;
+    if (!value) pinnedBubbleRoom = null;
+    seen['pref.bubbles'] = value ? '1' : '0';
+    unawaited(prefs.setString(_key('pref.bubbles'), value ? '1' : '0'));
+    changed();
+  }
+
+  void setAlertsEnabled(bool value) {
+    if (_closed || alertsEnabled == value) return;
+    alertsEnabled = value;
+    seen['pref.alerts'] = value ? '1' : '0';
+    unawaited(prefs.setString(_key('pref.alerts'), value ? '1' : '0'));
+    changed();
+  }
+
+  void setActiveChatRoom(String? roomId) {
+    activeChatRoom = roomId;
+  }
+
+  void pinBubble(String roomId) {
+    if (_closed) return;
+    bubblesEnabled = true;
+    pinnedBubbleRoom = roomId;
+    bubbleDismissed = false;
+    changed();
+  }
+
+  void dismissBubble() {
+    if (_closed) return;
+    bubbleDismissed = true;
+    pinnedBubbleRoom = null;
+    changed();
   }
 
   void markRead(String room, String last) {
@@ -493,12 +855,60 @@ class ClassStore extends ChangeNotifier {
     await batch.commit();
   }
 
-  Future<void> comment(Post p, String msg) async {
+  Future<void> comment(Post p, String msg, {String sticker = ''}) async {
     final ref = p.ref.collection('comments').doc();
     final batch = db.batch();
-    batch.set(ref, {'author': uid, 'text': msg.trim(), 'at': nowStamp});
+    final payload = <String, dynamic>{
+      'author': uid,
+      'text': msg.trim(),
+      'at': nowStamp,
+      if (sticker.isNotEmpty) 'sticker': sticker,
+    };
+    batch.set(ref, payload);
     _activity(batch, p, ref.id);
     await batch.commit();
+  }
+
+  Future<String> addSticker(Uint8List data, String label) async {
+    if (data.isEmpty || data.length > stickerBytes) {
+      throw const UserIssue('Nhãn dán vượt quá 96 KiB. Hãy thử ảnh khác.');
+    }
+    final cleanLabel = label.trim();
+    final safeLabel = cleanLabel.length > 24
+        ? cleanLabel.substring(0, 24)
+        : cleanLabel;
+    final ref = db.collection('stickers').doc();
+    await ref.set({
+      'author': uid,
+      'at': nowStamp,
+      'label': safeLabel,
+      'data': Blob(data),
+    });
+    return ref.id;
+  }
+
+  Future<void> deleteSticker(String id) async {
+    await db.collection('stickers').doc(id).delete();
+    _stickerCache.remove(id);
+  }
+
+  Future<Uint8List?> readSticker(String id) {
+    final existing = stickersById[id]?.data;
+    if (existing != null) return Future.value(existing);
+    final found = _stickerCache[id];
+    if (found != null) return found;
+    final future = db
+        .collection('stickers')
+        .doc(id)
+        .get()
+        .then((d) => bytesOf(d.data()?['data']))
+        .catchError((Object e) {
+          debugPrint('readSticker($id) failed: $e');
+          _stickerCache.remove(id);
+          return null;
+        });
+    _stickerCache[id] = future;
+    return future;
   }
 
   Future<void> save(String id) async {
@@ -542,8 +952,9 @@ class ClassStore extends ChangeNotifier {
     String? to,
     String text,
     Uint8List? image,
-    String reply,
-  ) async {
+    String reply, {
+    String sticker = '',
+  }) async {
     final room = to == null ? 'class' : roomFor(uid, to);
     final ref = db.collection('rooms').doc(room);
     final message = ref.collection('messages').doc();
@@ -561,6 +972,7 @@ class ClassStore extends ChangeNotifier {
       'photo': image == null ? null : Blob(image),
       'reply': reply,
       'recalled': false,
+      if (sticker.isNotEmpty) 'sticker': sticker,
     });
     await batch.commit();
   }
@@ -602,7 +1014,13 @@ class ClassStore extends ChangeNotifier {
     if (_closed) return;
     _closed = true;
     _media.clear();
-    unawaited(purgeClips().catchError((Object _) {}));
+    _stickerCache.clear();
+    if (!events.isClosed) unawaited(events.close());
+    unawaited(
+      purgeClips().catchError((Object e) {
+        debugPrint('purgeClips failed: $e');
+      }),
+    );
     await Future.wait([for (final sub in _subs) sub.cancel()]);
     _subs.clear();
   }

@@ -8,6 +8,7 @@ import 'package:lop12a3/camera_page.dart';
 import 'package:lop12a3/core.dart';
 import 'package:lop12a3/main.dart';
 import 'package:lop12a3/moment_review.dart';
+import 'package:lop12a3/password_page.dart';
 
 void handset(WidgetTester tester, [Size size = const Size(393, 852)]) {
   tester.view.physicalSize = size;
@@ -17,7 +18,145 @@ void handset(WidgetTester tester, [Size size = const Size(393, 852)]) {
 }
 
 void main() {
-  testWidgets('Only name and eight-digit SBD are needed before camera access', (
+  testWidgets(
+    'Returning mode requires a password and discards it on switching',
+    (tester) async {
+      handset(tester, const Size(375, 776));
+      final calls = <String?>[];
+      await tester.pumpWidget(
+        A3App(
+          home: LoginPage(
+            onLogin: (_, _, password) async {
+              calls.add(password);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(String title) async {
+        await tester.ensureVisible(find.text(title));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(title));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Đã có mật khẩu');
+      await tester.enterText(
+        find.byKey(const ValueKey('name')),
+        'Bạn Thử Nghiệm',
+      );
+      await tester.enterText(find.byKey(const ValueKey('sbd')), '00000000');
+      await tap('Vào lớp');
+      expect(calls, isEmpty);
+      expect(find.text('Nhập mật khẩu của bạn.'), findsOneWidget);
+      final input = find.byType(TextFormField).last;
+      await tester.enterText(input, 'KiemThuMay1');
+      await tap('Vào lớp');
+      expect(calls.single, 'KiemThuMay1');
+      await tap('Lần đầu vào lớp');
+      expect(find.byType(PasswordField), findsNothing);
+      await tap('Đã có mật khẩu');
+      expect(
+        tester
+            .widget<PasswordField>(find.byType(PasswordField))
+            .controller
+            .text,
+        isEmpty,
+      );
+      await tap('Quên mật khẩu?');
+      expect(find.textContaining('Liên hệ trực tiếp'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Setup has no skip, rejects weak or mismatched passwords and duplicate submits',
+    (tester) async {
+      handset(tester, const Size(320, 568));
+      final saved = <String>[];
+      final saving = Completer<void>();
+      int leaves = 0;
+      await tester.pumpWidget(
+        A3App(
+          home: PasswordPage(
+            onSignOut: () async {
+              leaves++;
+            },
+            save: (old, next) async {
+              expect(old, isNull);
+              saved.add(next);
+              await saving.future;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MomentCamera), findsNothing);
+      expect(find.byType(PasswordField), findsNWidgets(2));
+      final fields = find.byType(TextFormField);
+      final button = find.text('Lưu và vào lớp');
+      await tester.enterText(fields.first, '1234567890');
+      await tester.enterText(fields.last, '12345');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Dùng cả chữ và số.'), findsOneWidget);
+      expect(find.text('Hai mật khẩu chưa khớp.'), findsOneWidget);
+      expect(saved, isEmpty);
+      await tester.ensureVisible(find.text('Dùng tài khoản khác'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dùng tài khoản khác'));
+      await tester.pumpAndSettle();
+      expect(leaves, 1);
+      await tester.enterText(fields.first, 'ChayThu2027');
+      await tester.enterText(fields.last, 'ChayThu2027');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(saved.single, 'ChayThu2027');
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      saving.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Change password requires the previous password and handles a refused update',
+    (tester) async {
+      handset(tester);
+      await tester.pumpWidget(
+        A3App(
+          home: PasswordPage(
+            save: (old, next) async {
+              expect(old, 'PassOld123');
+              expect(next, 'PassNew123');
+              throw const UserIssue('Mật khẩu hiện tại chưa đúng.');
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      expect(fields, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        await tester.enterText(fields.at(i), 'PassOld123');
+      }
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Chọn mật khẩu khác mật khẩu cũ.'), findsOneWidget);
+      await tester.enterText(fields.at(1), 'PassNew123');
+      await tester.enterText(fields.at(2), 'PassNew123');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('Mật khẩu hiện tại chưa đúng.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('First entry requests name and eight-digit SBD before setup', (
     tester,
   ) async {
     handset(tester);
@@ -25,7 +164,8 @@ void main() {
     await tester.pumpWidget(
       A3App(
         home: LoginPage(
-          onLogin: (n, s) async {
+          onLogin: (n, s, password) async {
+            expect(password, isNull);
             submissions.add([n, s]);
           },
         ),
@@ -33,16 +173,17 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(MomentCamera), findsNothing);
-    await tester.tap(find.text('Vào lớp'));
+    await tester.ensureVisible(find.text('Tiếp tục'));
+    await tester.tap(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
     expect(submissions, isEmpty);
     expect(find.text('Số báo danh gồm 8 chữ số.'), findsOneWidget);
     for (final pair in [('name', 'Bạn Thử Nghiệm'), ('sbd', 'a00000007')]) {
       await tester.enterText(find.byKey(ValueKey(pair.$1)), pair.$2);
     }
-    await tester.ensureVisible(find.text('Vào lớp'));
+    await tester.ensureVisible(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Vào lớp'));
+    await tester.tap(find.text('Tiếp tục'));
     await tester.pumpAndSettle();
     expect(submissions.single, ['Bạn Thử Nghiệm', '00000007']);
     expect(find.byType(TextFormField), findsNWidgets(2));
@@ -62,7 +203,7 @@ void main() {
     await tester.pumpWidget(
       A3App(
         home: LoginPage(
-          onLogin: (name, number) async {
+          onLogin: (name, number, password) async {
             attempts.add([name, number]);
             if (attempts.length == 1) {
               await delayed.future;
@@ -75,7 +216,7 @@ void main() {
     await tester.pumpAndSettle();
     final name = find.byKey(const ValueKey('name'));
     final sbd = find.byKey(const ValueKey('sbd'));
-    final submit = find.text('Vào lớp');
+    final submit = find.text('Tiếp tục');
     await tester.enterText(name, '  Ban Thu Nghiem  ');
     await tester.ensureVisible(sbd);
     await tester.enterText(sbd, '34');

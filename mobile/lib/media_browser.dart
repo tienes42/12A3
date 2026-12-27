@@ -7,11 +7,34 @@ import 'package:video_player/video_player.dart';
 
 import 'core.dart';
 
+@JS('navigator.standalone')
+external bool? get _appleStandalone;
+
+bool get installedWebApp =>
+    web.window.matchMedia('(display-mode: standalone)').matches ||
+    _appleStandalone == true;
+
+bool get appleBrowser {
+  final nav = web.window.navigator;
+  return RegExp('iPad|iPhone|iPod').hasMatch(nav.userAgent) ||
+      (nav.userAgent.contains('Macintosh') && nav.maxTouchPoints > 1);
+}
+
+bool get appleInAppBrowser {
+  if (!appleBrowser || installedWebApp) return false;
+  final ua = web.window.navigator.userAgent;
+  return RegExp(
+        r'Zalo|FBAN|FBAV|FBIOS|Messenger|Instagram|Line/|TikTok|CriOS|FxiOS|EdgiOS|OPiOS',
+        caseSensitive: false,
+      ).hasMatch(ua) ||
+      !ua.contains('Safari');
+}
+
 Future<(Uint8List, Uint8List?)> encodeClip(XFile picked) async {
   if (await picked.length() > maxClipBytes ||
       !picked.name.toLowerCase().endsWith('.mp4')) {
     throw const UserIssue(
-      'Bản xem thử nhận tệp MP4 dưới 4,5 MiB. Ứng dụng điện thoại tự nén video.',
+      'Trên trình duyệt, chọn clip MP4 tối đa 4,5 MiB và 30 giây.',
     );
   }
   final ctrl = VideoPlayerController.networkUrl(Uri.parse(picked.path));

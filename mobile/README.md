@@ -19,7 +19,8 @@ Khi các dịch vụ đã sẵn sàng, chạy trong cửa sổ thứ hai.
 ```sh
 npm --prefix tools test
 node tools/emulator.cjs
-node --test tools/auth-emulator.test.cjs
+node --test tools/auth-emulator.test.cjs tools/recovery-emulator.test.cjs
+node tools/emulator.cjs
 cd mobile
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
@@ -54,7 +55,7 @@ node tools/provision.cjs PROJECT_ID ADMIN_ROW
 
 Giữ bản sao được bảo vệ của `.private/accounts.local.json` để bảo toàn liên kết UID. Các tệp riêng từng bạn nằm trong `.private/phieu-rieng/`. Không gửi cả thư mục cho lớp. Đừng chạy lại công cụ cấp tài khoản chỉ để thử ứng dụng.
 
-Việc đăng nhập dùng hai giá trị do người dùng nhập. `tools/login.cjs` và `lib/core.dart` cùng chuẩn hóa tên và tạo thông tin xác thực Firebase từ cặp tên và SBD. Cách xử lý này không cung cấp thêm yếu tố xác thực. Dữ liệu vào lớp chỉ an toàn khi SBD được giữ kín. Nếu cần dừng quyền truy cập, người quản lý Firebase có thể chuyển `access/{uid}.enabled` về `false` và vô hiệu hóa tài khoản trong Authentication. Đừng xóa hồ sơ chỉ để khóa tạm.
+Lần đầu, ứng dụng chuẩn hóa họ tên và SBD để vào bước đặt mật khẩu. Firebase Authentication quản lý mật khẩu cá nhân. Firestore kiểm tra quyền thành viên và thời điểm xác thực trước khi mở dữ liệu. Người biết tên và SBD có thể nhận tài khoản trước chủ tài khoản. Thao tác đặt lại cũng mở lại bước này. Trên máy quản lý, chạy `node tools/recovery.cjs --check` để đối chiếu, hoặc `node tools/recovery.cjs` để khóa hay đặt lại riêng từng bạn sau khi xác nhận trực tiếp.
 
 ## Bản cài Android
 
@@ -62,10 +63,26 @@ Việc đăng nhập dùng hai giá trị do người dùng nhập. `tools/login
 
 ```sh
 cd mobile
+flutter build apk --release --split-per-abi --dart-define-from-file=../.private/firebase.local.json
 flutter build apk --release --dart-define-from-file=../.private/firebase.local.json
 ```
 
 Kiểm tra chữ ký của `build/app/outputs/flutter-apk/app-release.apk` bằng `apksigner verify --verbose` trước khi chia sẻ. Đừng phân phối bản dùng `A3_EMULATOR` hoặc bản chưa ký.
+
+## Phát hành cập nhật
+
+Tăng phiên bản và số bản dựng ở `pubspec.yaml` và `lib/core.dart` cùng lúc. Biên dịch các APK ở trên. Kiểm tra đúng phiên bản, cùng chữ ký với bản trước và đúng kiến trúc. Đóng gói bằng `python tools/make-release.py "Ghi chú bản mới"` từ thư mục gốc. Chạy ở chế độ không đặt biến môi trường `GH_TOKEN` hoặc `GITHUB_TOKEN` nếu muốn tự tải tệp lên GitHub. Công cụ có thể ghi đè tệp cùng tên trên Releases khi có các biến này.
+
+Tạo bản nháp GitHub Releases với thẻ `vX.Y.Z` trỏ đúng commit. Đưa đủ ba APK từ `output/release-vX.Y.Z` lên, so kích thước và mã SHA-256 với `mobile/web/update.json` rồi công bố. Kiểm tra lại các liên kết tải công khai trước khi triển khai trang web. Cập nhật đường tải trong trang hướng dẫn nếu thay phiên bản.
+
+```sh
+cd mobile
+flutter build web --release --no-web-resources-cdn --dart-define-from-file=../.private/firebase.local.json --output=build/web-live
+cd ..
+npx --prefix tools firebase deploy --only hosting --project PROJECT_ID
+```
+
+Kiểm tra `/version.json` và `/update.json` trên trang thật. Chỉ triển khai thư mục web đã kiểm tra. APK nằm trên GitHub Releases. iPhone dùng bản web từ Safari. Cơ chế tải APK chỉ áp dụng cho Android.
 
 ## iOS
 

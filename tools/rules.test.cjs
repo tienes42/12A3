@@ -17,6 +17,8 @@ const {
   query,
   where,
   serverTimestamp,
+  Timestamp,
+  deleteField,
   Bytes,
   setLogLevel,
 } = require('firebase/firestore');
@@ -67,19 +69,54 @@ async function run() {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
       for (const u of [A, B, C, D]) {
-        await setDoc(doc(db, 'access', u), { admin: u === C, enabled: u !== D });
+        await setDoc(doc(db, 'access', u), {
+          admin: u === C,
+          enabled: u !== D,
+          passwordSetAt: Timestamp.fromMillis(1000500),
+        });
         await setDoc(doc(db, 'members', u), { name: u, bio: '', avatar: null, admin: u === C });
       }
       await setDoc(doc(db, 'classes/main'), { exam: '2027-06-11', provisional: true, pin: '' });
+      await setDoc(doc(db, 'access', 'first'), { admin: false, enabled: true });
+      await setDoc(doc(db, 'access', 'reset'), {
+        admin: false, enabled: true, resetAt: Timestamp.fromMillis(Date.now()-30000),
+      });
     });
-    const [a, b, c, d, other] = [A, B, C, D, 'stranger'].map((u) =>
-      env.authenticatedContext(u).firestore(),
-    );
+    const client = (u, time = Math.floor(Date.now() / 1000), provider = 'password') =>
+      env.authenticatedContext(u, {
+        auth_time: time, firebase: {sign_in_provider: provider, identities: {}},
+      }).firestore();
+    const [a, b, c, d, other] = [A, B, C, D, 'stranger'].map((u) => client(u));
     const anon = env.unauthenticatedContext().firestore();
-    for (const db of [anon, d, other]) {
+    const first = client('first'), stale = client(A, 1000);
+    const enrollment = doc(first, 'access', 'first');
+    for (const db of [anon, d, other, first, stale, client(A, 900), client(A, 2000, 'anonymous')]) {
       await deny('restricted directory', getDocs(collection(db, 'members')));
       await deny('restricted feed', getDocs(collection(db, 'posts')));
+      await deny('restricted chat', getDoc(doc(db, 'rooms/class')));
+      await deny('restricted exam', getDoc(doc(db, 'classes/main')));
     }
+    await deny('no list of sign-in states', getDocs(collection(first, 'access')));
+    await deny('cannot see setup from outside', getDoc(doc(anon, 'access', 'first')));
+    await ok('only own activation state', getDoc(enrollment));
+    await deny('before password cannot post', setDoc(doc(first, base), props('first')));
+    await deny('no role change with enrollment', updateDoc(enrollment, {passwordSetAt: ts(), admin: true}));
+    await deny('cannot backdate cutoff', updateDoc(enrollment, {passwordSetAt: Timestamp.fromMillis(5000)}));
+    await deny('cannot force others out', updateDoc(doc(c,'access','first'), {passwordSetAt: ts()}));
+    await deny('disabled cannot enroll', updateDoc(doc(d,'access',D), {passwordSetAt: ts()}));
+    await deny('old session cannot enroll', updateDoc(doc(client('first', 1500),'access','first'), {passwordSetAt: ts()}));
+    await ok('set server cutoff', updateDoc(enrollment, {passwordSetAt: ts()}));
+    await deny('original session stays locked out', getDocs(collection(first,'members')));
+    await deny('cannot seal twice using stale token', updateDoc(enrollment, {passwordSetAt: ts()}));
+    await deny('cannot delete password state', updateDoc(doc(a,'access',A), {passwordSetAt: deleteField()}));
+    await deny('no arbitrary cutoff changes', updateDoc(doc(a,'access',A), {passwordSetAt: null}));
+    const resetBefore = client('reset', Math.floor(Date.now()/1000)-60);
+    const resetAfter = client('reset');
+    await deny('revoked session cannot claim after reset',updateDoc(doc(resetBefore,'access','reset'),{passwordSetAt:ts()}));
+    await deny('cannot remove reset cutoff',updateDoc(doc(resetAfter,'access','reset'),{resetAt:deleteField(),passwordSetAt:ts()}));
+    await ok('reenroll after verified reset',updateDoc(doc(resetAfter,'access','reset'),{passwordSetAt:ts()}));
+    await deny('old reset session cannot read', getDocs(collection(resetBefore,'members')));
+    await ok('new session after timestamp', getDocs(collection(client(A,1001),'members')));
     await deny(
       'cannot join',
       setDoc(doc(other, 'access/stranger'), { enabled: true, admin: false }),
@@ -214,6 +251,26 @@ async function run() {
     await ok('report', setDoc(doc(a, 'reports', 'a'), { by: A, at: ts(), post, text: 'test' }));
     await deny('member read reports', getDocs(collection(b, 'reports')));
     await ok('admin reports', getDocs(collection(c, 'reports')));
+    const st = id('stk');
+    await deny('stranger read stickers', getDocs(collection(other, 'stickers')));
+    await deny('oversized sticker', setDoc(doc(a, 'stickers', st), { author: A, at: ts(), label: 'x', data: bytes(98305) }));
+    await ok('create class sticker', setDoc(doc(a, 'stickers', st), { author: A, at: ts(), label: 'Hết cứu', data: bytes(1024) }));
+    await ok('classmate read sticker', getDocs(collection(b, 'stickers')));
+    await deny('classmate delete others sticker', deleteDoc(doc(b, 'stickers', st)));
+    const sc = id('stkcm');
+    batch = writeBatch(b);
+    batch.set(doc(b, base, 'comments', sc), { author: B, text: '', sticker: 'custom:' + st, at: ts() });
+    batch.set(doc(b, 'access', A, 'alerts', 'c'), alert(sc));
+    await ok('comment custom sticker', batch.commit());
+    await deny('comment missing custom sticker', setDoc(doc(b, base, 'comments', id('badcm')), { author: B, text: '', sticker: 'custom:' + id('nope'), at: ts() }));
+    const sm = id('stkm');
+    batch = writeBatch(b);
+    batch.set(doc(b, 'rooms/class'), { people: [], author: B, last: sm, at: ts() });
+    batch.set(doc(b, 'rooms/class/messages', sm), { author: B, at: ts(), text: '', photo: null, reply: '', recalled: false, sticker: 'builtin:meo:ok' });
+    await ok('send builtin sticker message', batch.commit());
+    await deny('recall sticker without clearing', updateDoc(doc(b, 'rooms/class/messages', sm), recall));
+    await ok('recall sticker cleanly', updateDoc(doc(b, 'rooms/class/messages', sm), { ...recall, sticker: '' }));
+    await ok('admin delete class sticker', deleteDoc(doc(c, 'stickers', st)));
     console.log('PASS:', count, 'Firestore access and data-integrity checks');
   } finally {
     await env.cleanup();

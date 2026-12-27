@@ -13,12 +13,28 @@ String loginAlias(String name, String candidate) {
   return '${sha256.convert(utf8.encode(input)).toString().substring(0, 48)}@login.a3.invalid';
 }
 
-// Keep the Firebase credential distinct from the public account alias.
-// Both are derived from the same two inputs. This is not a second factor.
+// Name/SBD are usable only until the initial password is replaced in Auth.
 String loginPassword(String name, String candidate) {
   final input = 'a3/sign-in/v2|${fold(name)}|${candidate.trim()}';
   return sha256.convert(utf8.encode(input)).toString();
 }
+
+String? passwordIssue(String input) {
+  if (input.trim().runes.length < 10) return 'Dùng ít nhất 10 ký tự.';
+  if (input.runes.length > 128) return 'Dùng tối đa 128 ký tự.';
+  if (input.trim() != input) return 'Bỏ khoảng trắng ở đầu và cuối.';
+  if (!RegExp(r'[0-9]').hasMatch(input) ||
+      !RegExp(r'[a-zA-ZÀ-ỹ]').hasMatch(input)) {
+    return 'Dùng cả chữ và số.';
+  }
+  if (RegExp(r'^[0-9a-f]{64}$').hasMatch(input)) {
+    return 'Hãy chọn một mật khẩu của riêng bạn.';
+  }
+  return null;
+}
+
+bool sessionAfter(DateTime? authTime, DateTime? cutoff) =>
+    authTime != null && cutoff != null && authTime.isAfter(cutoff);
 
 String roomFor(String a, String b) => ([a, b]..sort()).join('_');
 DateTime localVn(DateTime instant) =>
@@ -59,14 +75,23 @@ String age(DateTime? d, {DateTime? now}) {
 
 bool inLastDay(DateTime? at, DateTime now) =>
     at == null || now.difference(at) < const Duration(hours: 24);
+const appVersion = '1.2.1';
+const appBuild = 6;
+const updateManifestUrl = 'https://a3-86a26.web.app/update.json';
 const maxParts = 6;
 const chunkSize = 786432;
 const maxClipBytes = maxParts * chunkSize;
 const maxClipSeconds = 30;
 const photoBytes = 358400;
 const messageBytes = 256000;
+const stickerBytes = 98304;
 const avatarBytes = 32768;
 const previewBytes = 24576;
+
+bool validStickerCode(String code) =>
+    code.isEmpty ||
+    RegExp(r'^builtin:[a-z0-9_]{1,12}:[a-z0-9_]{1,16}$').hasMatch(code) ||
+    RegExp(r'^custom:[A-Za-z0-9]{20}$').hasMatch(code);
 
 class UserIssue implements Exception {
   final String message;

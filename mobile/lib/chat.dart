@@ -8,10 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import 'backend.dart';
 import 'core.dart';
 import 'design.dart';
+import 'notify.dart';
 import 'photos.dart';
 import 'posts.dart';
 import 'profile.dart';
 import 'queries.dart';
+import 'stickers.dart';
 
 class Chats extends StatefulWidget {
   const Chats({super.key});
@@ -182,6 +184,7 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
       .orderBy('at', descending: true)
       .limit(limit)
       .snapshots();
+  ClassStore? _store;
   @override
   void initState() {
     super.initState();
@@ -189,12 +192,22 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _store = read(context);
+    _store?.setActiveChatRoom(id);
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (mounted) setState(() => active = state == AppLifecycleState.resumed);
+    final nowActive = state == AppLifecycleState.resumed;
+    _store?.setActiveChatRoom(nowActive ? id : null);
+    if (mounted) setState(() => active = nowActive);
   }
 
   @override
   void dispose() {
+    if (_store?.activeChatRoom == id) _store?.setActiveChatRoom(null);
     WidgetsBinding.instance.removeObserver(this);
     input.dispose();
     focus.dispose();
@@ -229,18 +242,29 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> send() async {
-    if (sending || input.text.trim().isEmpty && attachment == null) return;
+  Future<void> send({String sticker = ''}) async {
+    if (sending ||
+        (input.text.trim().isEmpty && attachment == null && sticker.isEmpty)) {
+      return;
+    }
     setState(() => sending = true);
     final ok = await handle(
       context,
-      () => read(context).send(widget.to, input.text, attachment, reply),
+      () => read(context).send(
+        widget.to,
+        sticker.isEmpty ? input.text : '',
+        sticker.isEmpty ? attachment : null,
+        reply,
+        sticker: sticker,
+      ),
     );
     if (!mounted) return;
     setState(() {
       if (ok) {
-        input.clear();
-        attachment = null;
+        if (sticker.isEmpty) {
+          input.clear();
+          attachment = null;
+        }
         reply = '';
       }
       sending = false;
@@ -252,6 +276,34 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
         curve: Curves.easeOut,
       );
     }
+  }
+
+  Future<void> pickSticker() async {
+    if (sending) return;
+    FocusScope.of(context).unfocus();
+    final code = await showStickerPicker(context);
+    if (code != null && mounted) {
+      await send(sticker: code);
+    }
+  }
+
+  void minimizeToBubble() {
+    final s = read(context);
+    final peer = widget.to == null ? null : s.person(widget.to!);
+    s.pinBubble(id);
+    if (DeviceNotifier.supportsAndroidBubbles && s.alertsEnabled) {
+      DeviceNotifier.showChat(
+        roomId: id,
+        peerId: widget.to,
+        title: peer?.name ?? 'Nhóm lớp 12A3',
+        sender: peer?.short ?? '12A3',
+        body: 'Đã ghim bong bóng chat',
+        bubble: true,
+        autoExpand: false,
+        avatar: peer?.avatar,
+      );
+    }
+    Navigator.of(context).maybePop();
   }
 
   void options(Doc doc) {
@@ -294,6 +346,7 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
                   'text': '',
                   'photo': null,
                   'reply': '',
+                  'sticker': '',
                   'recalled': true,
                 }),
               );
@@ -347,6 +400,15 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
           ),
         ),
         actions: [
+          IconButton(
+            onPressed: minimizeToBubble,
+            tooltip: 'Thu gọn thành bong bóng chat',
+            icon: const Icon(
+              LucideIcons.picture_in_picture_2,
+              color: blue,
+              size: 21,
+            ),
+          ),
           IconButton(
             onPressed: show,
             tooltip: 'Xem thông tin',
@@ -531,6 +593,15 @@ class _ChatRoomState extends State<ChatRoom> with WidgetsBindingObserver {
                                 size: 23,
                               ),
                             ),
+                            IconButton(
+                              tooltip: 'Chọn nhãn dán',
+                              onPressed: sending ? null : pickSticker,
+                              icon: const Icon(
+                                LucideIcons.sticker,
+                                color: blue,
+                                size: 23,
+                              ),
+                            ),
                             Expanded(
                               child: TextField(
                                 controller: input,
@@ -603,9 +674,11 @@ class _Quote extends StatelessWidget {
                 ? 'Tin nhắn trước đó'
                 : d['recalled'] == true
                 ? 'Tin nhắn đã thu hồi'
-                : d['text'] == ''
-                ? 'Ảnh'
-                : d['text'],
+                : d['text'] != ''
+                ? d['text']
+                : ((d['sticker'] as String?) ?? '').isNotEmpty
+                ? 'Nhãn dán'
+                : 'Ảnh',
             style: ts(12.5, color: mine ? Colors.white70 : muted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -635,8 +708,16 @@ class _Bubble extends StatelessWidget {
         mine = s.uid == m.id,
         recalled = d['recalled'] == true,
         at = dateOf(d['at']),
-        image = bytesOf(d['photo']);
+        image = bytesOf(d['photo']),
+        sticker = (d['sticker'] as String?) ?? '',
+        text = (d['text'] as String?) ?? '';
     final blueBubble = mine && !recalled;
+    final stickerOnly =
+        !recalled &&
+        sticker.isNotEmpty &&
+        image == null &&
+        text.isEmpty &&
+        d['reply'] == '';
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 13, 4),
       child: Row(
@@ -653,96 +734,134 @@ class _Bubble extends StatelessWidget {
             child: GestureDetector(
               onLongPress: options,
               onSecondaryTap: options,
-              child: FractionallySizedBox(
-                widthFactor: null,
-                child: Container(
-                  constraints: BoxConstraints(
-                    maxWidth: (MediaQuery.sizeOf(context).width * .72).clamp(
-                      155.0,
-                      450.0,
-                    ),
-                  ),
-                  decoration: BoxDecoration(
-                    color: blueBubble ? blue : Colors.white,
-                    borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(mine ? 18 : 5),
-                      bottomRight: Radius.circular(mine ? 5 : 18),
-                    ),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(13, 9, 13, 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!mine && group) ...[
-                        Text(m.name, style: ts(12, w: 700, color: blue)),
-                        gap(4),
+              child: stickerOnly
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: mine
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.start,
+                      children: [
+                        if (!mine && group) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4, bottom: 3),
+                            child: Text(
+                              m.name,
+                              style: ts(12, w: 700, color: blue),
+                            ),
+                          ),
+                        ],
+                        StickerView(sticker, size: 144),
+                        gap(2),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            at == null ? 'Đang gửi' : clockText(localVn(at)),
+                            style: ts(10.5, w: 500, color: muted),
+                          ),
+                        ),
                       ],
-                      if (d['reply'] != '')
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: mine ? Colors.white12 : paper,
-                              borderRadius: radius(9),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 9),
-                            child: _Quote(reply, mine: mine),
+                    )
+                  : FractionallySizedBox(
+                      widthFactor: null,
+                      child: Container(
+                        constraints: BoxConstraints(
+                          maxWidth: (MediaQuery.sizeOf(context).width * .72)
+                              .clamp(155.0, 450.0),
+                        ),
+                        decoration: BoxDecoration(
+                          color: blueBubble ? blue : Colors.white,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(18),
+                            topRight: const Radius.circular(18),
+                            bottomLeft: Radius.circular(mine ? 18 : 5),
+                            bottomRight: Radius.circular(mine ? 5 : 18),
                           ),
                         ),
-                      if (image != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: GestureDetector(
-                            onTap: () => push(
-                              context,
-                              PhotoGallery(
-                                items: [PhotoView(image, fit: BoxFit.contain)],
-                                title: m.name,
+                        padding: const EdgeInsets.fromLTRB(13, 9, 13, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (!mine && group) ...[
+                              Text(m.name, style: ts(12, w: 700, color: blue)),
+                              gap(4),
+                            ],
+                            if (d['reply'] != '')
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    color: mine ? Colors.white12 : paper,
+                                    borderRadius: radius(9),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                  ),
+                                  child: _Quote(reply, mine: mine),
+                                ),
+                              ),
+                            if (image != null)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: GestureDetector(
+                                  onTap: () => push(
+                                    context,
+                                    PhotoGallery(
+                                      items: [
+                                        PhotoView(image, fit: BoxFit.contain),
+                                      ],
+                                      title: m.name,
+                                    ),
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: radius(12),
+                                    child: SizedBox(
+                                      width: 210,
+                                      height: 208,
+                                      child: PhotoView(image),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (!recalled && sticker.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                child: StickerView(sticker, size: 126),
+                              ),
+                            if (recalled)
+                              Text(
+                                'Tin nhắn đã thu hồi',
+                                style: ts(
+                                  13,
+                                  color: muted,
+                                ).copyWith(fontStyle: FontStyle.italic),
+                              )
+                            else if (text.isNotEmpty)
+                              Text(
+                                text,
+                                style: ts(
+                                  14.5,
+                                  h: 1.48,
+                                  color: mine ? Colors.white : ink,
+                                ),
+                              ),
+                            gap(4),
+                            Text(
+                              at == null ? 'Đang gửi' : clockText(localVn(at)),
+                              style: ts(
+                                10.5,
+                                w: 500,
+                                color: blueBubble ? Colors.white70 : muted,
                               ),
                             ),
-                            child: ClipRRect(
-                              borderRadius: radius(12),
-                              child: SizedBox(
-                                width: 210,
-                                height: 208,
-                                child: PhotoView(image),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (recalled)
-                        Text(
-                          'Tin nhắn đã thu hồi',
-                          style: ts(
-                            13,
-                            color: muted,
-                          ).copyWith(fontStyle: FontStyle.italic),
-                        )
-                      else if (d['text'] != '')
-                        Text(
-                          d['text'],
-                          style: ts(
-                            14.5,
-                            h: 1.48,
-                            color: mine ? Colors.white : ink,
-                          ),
-                        ),
-                      gap(4),
-                      Text(
-                        at == null ? 'Đang gửi' : clockText(localVn(at)),
-                        style: ts(
-                          10.5,
-                          w: 500,
-                          color: blueBubble ? Colors.white70 : muted,
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ),
         ],

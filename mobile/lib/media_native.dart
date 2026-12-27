@@ -8,6 +8,10 @@ import 'package:video_player/video_player.dart';
 
 import 'core.dart';
 
+bool get installedWebApp => false;
+bool get appleBrowser => false;
+bool get appleInAppBrowser => false;
+
 Future<(Uint8List, Uint8List?)> encodeClip(XFile picked) async {
   VVideoCompressor.configureLogging(VVideoLogConfig.disabled());
   final codec = VVideoCompressor();

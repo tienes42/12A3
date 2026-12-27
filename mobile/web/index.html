@@ -1,46 +1,54 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
-
-  <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#1553d2">
   <meta name="description" content="Không gian riêng của lớp 12A3">
-
-  <!-- iOS meta tags & icons -->
+  <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="A3">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
-  <title>A3</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+  <title>A3</title>
+  <style>
+    html, body { margin:0; background:#fff; color:#101d38; font:16px system-ui,-apple-system,sans-serif; overscroll-behavior-y:none; -webkit-tap-highlight-color:transparent; }
+    #launch { position:fixed; inset:0; display:grid; place-items:center; text-align:center; padding:24px; }
+    #launch img { border-radius:25px; }
+    #loading { display:block; margin:20px auto; width:26px; height:26px; border:3px solid #ebf0fa; border-top-color:#1855e8; border-radius:50%; animation:spin 1s linear infinite; }
+    #wait { color:#526583; line-height:1.55; max-width:350px; }
+    #wait button { background:#1855e8; color:white; font:inherit; font-weight:600; border:0; padding:12px 22px; border-radius:14px; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+    @media (prefers-reduced-motion:reduce) { #loading { animation:none; } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+  <div id="launch" role="status">
+    <div>
+      <img src="apple-touch-icon.png" alt="A3" width="96" height="96">
+      <span id="loading" aria-label="Đang mở A3"></span>
+      <div id="wait" hidden>
+        <p>A3 đang tải lâu hơn bình thường. Hãy kiểm tra kết nối và mở lại bằng Safari hoặc Chrome.</p>
+        <button type="button" onclick="location.reload()">Tải lại</button>
+      </div>
+      <noscript>Hãy bật JavaScript trong trình duyệt để mở A3.</noscript>
+    </div>
+  </div>
+  <script>
+    function showRetry() {
+      const wait = document.getElementById('wait');
+      if (wait) wait.hidden = false;
+    }
+    const slow = setTimeout(showRetry, 22000);
+    window.addEventListener('flutter-first-frame', () => {
+      clearTimeout(slow);
+      document.getElementById('launch')?.remove();
+    }, {once:true});
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="showRetry()"></script>
 </body>
 </html>

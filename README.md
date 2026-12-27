@@ -12,30 +12,32 @@
 
 ## Vào lớp
 
-1. Cài bản Android **1.0.1** hoặc mới hơn. Nếu đang dùng 1.0.0, hãy cài bản cập nhật cùng chữ ký.
-2. Nhập **họ tên đầy đủ** và **SBD gồm 8 chữ số** trong danh sách lớp. Tên có dấu hay không dấu đều được. Giữ mọi số 0 ở đầu SBD. Số thứ tự trong lớp khác với SBD.
-3. Nhấn **Vào lớp**. Cho phép dùng máy ảnh để chụp hoặc chọn ảnh từ thư viện. Ảnh chỉ được gửi khi bạn xác nhận.
+[Mở A3](https://a3-86a26.web.app/) · [Hướng dẫn iPhone](https://a3-86a26.web.app/cai-iphone.html) · [Tải cho Android](https://github.com/tienes42/12A3/releases/latest)
 
-Tài khoản dành cho 45 thành viên đã được cấp quyền. Không có đăng ký tự do. Ai biết cả tên và SBD đều có thể đăng nhập thay người đó, kể cả quản trị viên. Hãy giữ kín SBD, chỉ gửi hướng dẫn cho đúng từng người và đăng xuất khi dùng máy chung.
+1. **Android** tải `A3-1.2.1.apk` nếu chưa rõ loại máy. Cài đè lên bản cũ và giữ lại ứng dụng. **iPhone** mở A3 bằng Safari, chọn Chia sẻ → Thêm vào Màn hình chính → Thêm. Bật **Mở dưới dạng ứng dụng web** nếu có.
+2. Chọn **Lần đầu vào lớp**, nhập họ tên và SBD gồm 8 chữ số. Tên có dấu hoặc không dấu đều được. Giữ số 0 ở đầu SBD. Số thứ tự trong lớp khác với SBD.
+3. Nhấn **Tiếp tục**, tự đặt mật khẩu ít nhất 10 ký tự, gồm chữ và số. Khi cần đăng nhập lại, chọn **Đã có mật khẩu**. Vào **Cá nhân → Cài đặt** để đổi mật khẩu hoặc kiểm tra bản mới.
+
+Lớp có 45 tài khoản được tạo sẵn. Người biết cả họ tên và SBD có thể đặt mật khẩu trước chủ tài khoản. Hãy giữ kín thông tin này và liên hệ trực tiếp quản trị lớp nếu bạn chưa đặt mật khẩu mà không thể vào. Đăng xuất khi dùng máy chung.
 
 ## Trong ứng dụng
 
 - **Máy ảnh** có khung vuông, hẹn giờ, đổi camera, đèn flash và thu phóng tùy thiết bị. Chạm đúp để đổi ống kính. Vuốt lên để mở Ảnh chung. Khoảnh khắc xuất hiện trong 24 giờ và còn trong album đến khi bị gỡ.
 - **Bảng tin** hỗ trợ bài viết, ảnh, cảm xúc, bình luận, lưu bài, báo cáo, ảnh chung và kỷ niệm theo ngày.
-- **Clip** phát video dọc. **Tin nhắn** gồm nhóm lớp, trò chuyện riêng, ảnh, trả lời và thu hồi.
+- **Clip** phát video dọc. **Tin nhắn** gồm nhóm lớp, trò chuyện riêng, ảnh, nhãn dán, trả lời và thu hồi. Có thể thu gọn phòng chat thành bong bóng trong A3.
 - **Cá nhân** có hồ sơ, ảnh đại diện, danh sách lớp, bài đã lưu và đăng xuất.
 - **Quản trị** có thể đăng và ghim thông báo, xử lý báo cáo, gỡ bài, sửa lịch thi. Chạm thẻ đếm ngược trên Bảng tin để cập nhật ngày và trạng thái dự kiến theo giờ Việt Nam.
 
 ## Giới hạn của bản này
 
-- Cần Internet để xác nhận tư cách thành viên và đồng bộ. Thông báo hiển thị trong ứng dụng, chưa có thông báo đẩy khi đóng app.
+- Cần Internet để xác nhận tư cách thành viên và đồng bộ. Có thông báo trong ứng dụng. Android có thể hiển thị thông báo hệ thống và bong bóng khi đủ quyền. Chưa có dịch vụ gửi thông báo đẩy khi ứng dụng đã tắt.
 - Firebase Auth xác thực tài khoản. Firestore lưu bài viết, tin nhắn và tệp đính kèm. Chưa dùng Cloud Storage. Một bài chứa tối đa 6 ảnh, mỗi ảnh tối đa 350 KiB sau nén. Clip dài tối đa 30 giây, dung lượng sau nén tối đa 4,5 MiB. Nên theo dõi mức sử dụng Firestore khi lớp đăng nhiều video.
 - Tin nhắn riêng được giới hạn bằng quy tắc Firestore cho hai người tham gia. Chưa có mã hóa đầu cuối. Tránh gửi thông tin nhạy cảm qua ứng dụng.
 - Mã nguồn gồm Android và iOS. Bản APK dùng trên Android. Cần macOS, Xcode và chữ ký Apple để phân phối cho iPhone.
 
 ## Phát triển và kiểm thử
 
-Xem [hướng dẫn chạy ứng dụng](mobile/README.md) để thử bằng Firebase Emulator Suite, kiểm tra quyền hoặc đóng gói. Kho mã công khai không chứa danh sách thật, phiếu đăng nhập, cấu hình Firebase của lớp, khóa ký hay tệp cài đặt.
+Xem [hướng dẫn chạy ứng dụng](mobile/README.md) để thử bằng Firebase Emulator Suite, kiểm tra quyền hoặc đóng gói. Các tệp APK được phát hành qua GitHub Releases. Danh sách lớp, phiếu đăng nhập, tệp cấu hình cục bộ và khóa ký được lưu riêng.
 
 | Thư mục hoặc tệp | Nội dung |
 | --- | --- |

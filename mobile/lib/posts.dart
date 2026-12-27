@@ -10,6 +10,7 @@ import 'queries.dart';
 import 'clips.dart';
 import 'profile.dart';
 import 'reactions.dart';
+import 'stickers.dart';
 
 Future<void> pickReaction(BuildContext context, Post post) async {
   final result = await showModalBottomSheet<String>(
@@ -615,12 +616,12 @@ class _PostDetailState extends State<PostDetail> {
     super.dispose();
   }
 
-  Future<void> send(Post p) async {
-    if (input.text.trim().isEmpty || sending) return;
+  Future<void> send(Post p, {String sticker = ''}) async {
+    if ((input.text.trim().isEmpty && sticker.isEmpty) || sending) return;
     setState(() => sending = true);
     final ok = await handle(
       context,
-      () => read(context).comment(p, input.text),
+      () => read(context).comment(p, input.text, sticker: sticker),
     );
     if (!mounted) return;
     if (ok) {
@@ -635,6 +636,15 @@ class _PostDetailState extends State<PostDetail> {
       }
     }
     setState(() => sending = false);
+  }
+
+  Future<void> pickSticker(Post p) async {
+    if (sending) return;
+    focus.unfocus();
+    final code = await showStickerPicker(context);
+    if (code != null && mounted) {
+      await send(p, sticker: code);
+    }
   }
 
   @override
@@ -746,10 +756,24 @@ class _PostDetailState extends State<PostDetail> {
                                             ],
                                           ),
                                           gap(4),
-                                          Text(
-                                            data['text'],
-                                            style: ts(14, h: 1.45),
-                                          ),
+                                          if (((data['text'] as String?) ?? '')
+                                              .isNotEmpty)
+                                            Text(
+                                              data['text'] as String,
+                                              style: ts(14, h: 1.45),
+                                            ),
+                                          if (((data['sticker'] as String?) ??
+                                                  '')
+                                              .isNotEmpty)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
+                                              child: StickerView(
+                                                data['sticker'] as String,
+                                                size: 118,
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -799,11 +823,19 @@ class _PostDetailState extends State<PostDetail> {
               ),
               const Divider(),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 9, 10),
+                padding: const EdgeInsets.fromLTRB(10, 10, 9, 10),
                 child: Row(
                   children: [
-                    Face(store.me, size: 34),
-                    gap(8),
+                    Face(store.me, size: 32),
+                    IconButton(
+                      tooltip: 'Chọn nhãn dán',
+                      onPressed: sending ? null : () => pickSticker(p),
+                      icon: const Icon(
+                        LucideIcons.sticker,
+                        color: blue,
+                        size: 22,
+                      ),
+                    ),
                     Expanded(
                       child: TextField(
                         controller: input,
