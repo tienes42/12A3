@@ -1,18 +1,19 @@
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:image_picker/image_picker.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:v_video_compressor/v_video_compressor.dart';
 import 'package:video_player/video_player.dart';
 
 import 'core.dart';
+import 'music_model.dart';
 
 bool get installedWebApp => false;
 bool get appleBrowser => false;
 bool get appleInAppBrowser => false;
 
-Future<(Uint8List, Uint8List?)> encodeClip(XFile picked) async {
+Future<(Uint8List, Uint8List?, int)> encodeClip(XFile picked) async {
   VVideoCompressor.configureLogging(VVideoLogConfig.disabled());
   final codec = VVideoCompressor();
   final info = await codec.getVideoInfo(picked.path);
@@ -60,7 +61,7 @@ Future<(Uint8List, Uint8List?)> encodeClip(XFile picked) async {
     } catch (_) {
       /* The video can also play without a cover. */
     }
-    return (await file.readAsBytes(), thumb);
+    return (await file.readAsBytes(), thumb, info.durationMillis);
   } finally {
     for (final path in [output, cover]) {
       if (path != null && path != picked.path) {
@@ -73,6 +74,94 @@ Future<(Uint8List, Uint8List?)> encodeClip(XFile picked) async {
     }
   }
 }
+
+const _channel = MethodChannel('com.tienes.lop12a3/music');
+
+Future<T> _withMusic<T>(
+  Uint8List data,
+  String extension,
+  Future<T> Function(Directory, File) work,
+) async {
+  final dir = await (await getTemporaryDirectory()).createTemp('a3-clip-');
+  try {
+    final music = await File('${dir.path}/audio.$extension').writeAsBytes(data);
+    return await work(dir, music);
+  } finally {
+    try {
+      await dir.delete(recursive: true);
+    } on FileSystemException {
+      // The cache is also purged on logout and on the next launch.
+    }
+  }
+}
+
+Future<MusicTrack?> pickMusic() async {
+  final String name;
+  final Uint8List data;
+  if (Platform.isAndroid) {
+    try {
+      final result = await _channel.invokeMapMethod<String, dynamic>('pick');
+      if (result == null) return null;
+      name = result['name'] as String;
+      data = result['data'] as Uint8List;
+    } on PlatformException catch (e) {
+      if (e.code == 'size') throw tooLargeMusic;
+      rethrow;
+    }
+  } else {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'Nhạc',
+          extensions: audioExtensions,
+          uniformTypeIdentifiers: ['public.audio'],
+        ),
+      ],
+    );
+    if (file == null) return null;
+    name = file.name;
+    if (await file.length() > maxMusicBytes) throw tooLargeMusic;
+    data = await file.readAsBytes();
+  }
+  final ext = musicExtension(name);
+  final ms = await _withMusic(
+    data,
+    ext,
+    (_, music) => _channel.invokeMethod<int>('inspect', {'path': music.path}),
+  );
+  return MusicTrack(name, ext, data, ms ?? 0);
+}
+
+// A route can close while its export still owns the device encoder. A new
+// editor waits for that file to be released, including after an export error.
+Future<void> _encoderIdle = Future.value();
+Future<Uint8List> mixClip(Uint8List video, MixSettings settings) {
+  final task = _encoderIdle.then((_) => _export(video, settings));
+  _encoderIdle = task.then<void>((_) {}, onError: (Object _) {});
+  return task;
+}
+
+Future<Uint8List> _export(Uint8List video, MixSettings settings) => _withMusic(
+  settings.track.bytes,
+  settings.track.extension,
+  (dir, music) async {
+    final input = await File('${dir.path}/video.mp4').writeAsBytes(video);
+    await _channel.invokeMethod<void>('mix', {
+      'video': input.path,
+      'music': music.path,
+      'startMs': settings.startMs,
+      'original': settings.original,
+      'bed': settings.bed,
+    });
+    final output = File('${dir.path}/mix.mp4');
+    if (await output.length() > maxClipBytes) {
+      throw const UserIssue(
+        'Clip ghép nhạc vượt 4,5 MiB. Hãy chọn clip ngắn hơn hoặc bỏ nhạc.',
+      );
+    }
+    return checkedMix(await output.readAsBytes());
+  },
+);
 
 Future<(VideoPlayerController, Future<void> Function())> playerFor(
   Uint8List bytes,

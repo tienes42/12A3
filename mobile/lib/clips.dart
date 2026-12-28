@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import 'backend.dart';
 import 'core.dart';
 import 'design.dart';
+import 'music_hub.dart';
 import 'platform_media.dart';
 import 'queries.dart';
 import 'posts.dart';
@@ -21,11 +22,12 @@ class ClipPlayer extends StatefulWidget {
     required this.active,
     this.poster,
     this.muted = true,
+    this.showListen = false,
     this.bottom = 14,
   });
   final Future<Uint8List> Function() load;
   final Uint8List? poster;
-  final bool active, muted;
+  final bool active, muted, showListen;
   final double bottom;
   @override
   State<ClipPlayer> createState() => _ClipPlayerState();
@@ -64,10 +66,33 @@ class _ClipPlayerState extends State<ClipPlayer> with WidgetsBindingObserver {
   Future<void> sync() async {
     final current = ctrl;
     if (current == null || !current.value.isInitialized) return;
-    if (widget.active && visible && !paused) {
-      await current.play();
-    } else {
-      await current.pause();
+    try {
+      if (widget.active && visible && !paused) {
+        await current.play();
+      } else {
+        await current.pause();
+      }
+    } catch (_) {
+      if (mounted && current == ctrl && widget.active) {
+        setState(() => paused = true);
+      }
+    }
+  }
+
+  Future<void> toggleSound() async {
+    final current = ctrl;
+    if (current == null) return;
+    final next = !silent;
+    try {
+      await current.setVolume(next ? 0 : 1);
+      if (!mounted || current != ctrl) return;
+      setState(() {
+        silent = next;
+        if (!silent) paused = false;
+      });
+      if (!silent) await sync();
+    } catch (_) {
+      if (mounted) toast(context, 'Chạm vào clip để nghe lại.');
     }
   }
 
@@ -170,16 +195,24 @@ class _ClipPlayerState extends State<ClipPlayer> with WidgetsBindingObserver {
             Positioned(
               left: 14,
               bottom: widget.bottom,
-              child: RoundButton(
-                silent ? LucideIcons.volume_x : LucideIcons.volume_2,
-                silent ? 'Bật âm thanh' : 'Tắt âm thanh',
-                () {
-                  setState(() => silent = !silent);
-                  current.setVolume(silent ? 0 : 1);
-                },
-                dark: true,
-                size: 37,
-              ),
+              child: widget.showListen && silent
+                  ? FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        minimumSize: const Size(90, 37),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      onPressed: toggleSound,
+                      icon: const Icon(Icons.volume_up_rounded, size: 19),
+                      label: const Text('Nghe thử'),
+                    )
+                  : RoundButton(
+                      silent ? LucideIcons.volume_x : LucideIcons.volume_2,
+                      silent ? 'Bật âm thanh' : 'Tắt âm thanh',
+                      toggleSound,
+                      dark: true,
+                      size: 37,
+                    ),
             ),
             Positioned(
               bottom: 0,
@@ -321,6 +354,13 @@ class _ClipsState extends State<Clips> {
                   gap(8),
                   const Tag('12A3', bg: Colors.white12, color: Colors.white),
                   const Spacer(),
+                  RoundButton(
+                    Icons.headphones_rounded,
+                    'Nghe nhạc',
+                    () => hold(() => push(context, const MusicHub())),
+                    dark: true,
+                  ),
+                  gap(8),
                   RoundButton(LucideIcons.video, 'Đăng clip', make, dark: true),
                 ],
               ),

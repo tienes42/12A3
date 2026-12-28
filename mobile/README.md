@@ -40,6 +40,25 @@ flutter run --dart-define=A3_EMULATOR=10.0.2.2
 | Thành Viên Hai | `00000001` | Thành viên |
 | Quản Trị Thử | `00000002` | Quản trị |
 
+## Ghép nhạc và trình phát
+
+Khi chạy `npm ci --prefix tools`, bước `postinstall` đóng gói các thư viện trong tệp khóa vào `mobile/web/audio-lib/`. Thư mục này nằm ngoài Git. Nếu đã cài thư viện hoặc tắt script lúc cài, chạy `npm --prefix tools run web-audio` trước khi biên dịch web. Kiểm tra có đủ `mediabunny.js`, `decode.js`, `aac.js` và `licenses.txt` trong thư mục web đầu ra. Trình duyệt chỉ tải bộ xử lý khi cần.
+
+- Ba bài gốc nằm ở `mobile/assets/music/`. Chỉ chạy `python tools/compose-music.py` khi cần tạo lại chúng. Cần NumPy, SciPy và FFmpeg. Nếu đổi bài, cập nhật cả BPM và thời lượng trong `music_model.dart`.
+- Tự ghép chọn nhịp có điểm kết ô nhịp gần cuối clip, ưu tiên bắt đầu ở nửa sau bài nếu còn đủ thời gian. Người dùng có thể chọn lại điểm đầu. Tệp nhạc riêng được xử lý cục bộ, dài 1–300 giây, tối đa 16 MiB. Video dài tối đa 30 giây và tệp đăng tối đa 4,5 MiB. Trên web, giới hạn dung lượng cũng áp dụng cho tệp đầu vào.
+- Android dùng Media3 Transformer, iOS dùng AVFoundation. Web giữ nguyên khung hình, trộn âm thanh bằng Web Audio hoặc worker rồi mã hóa AAC. Web nhận MP4 và đóng gói lại MOV dùng H.264 hoặc HEVC với tiếng AAC hoặc không có tiếng. Cần thiết bị hỗ trợ phát loại video đã chọn. HEVC có thể không phát được trên một số máy.
+- Kiểm tra luồng xem trước, đổi bài nhanh, đóng rồi mở lại, bỏ nhạc và đăng trên Emulator. Dùng **Clip → Nghe nhạc** để thử link Spotify, YouTube và YouTube Music. Kiểm tra link chỉ tạo khung phát khi bấm nghe và đóng khung sẽ dừng phát. Tìm bằng tên bài mở dịch vụ bên ngoài.
+
+Để kiểm thử riêng bộ ghép web, cần Python, NumPy, Playwright, FFmpeg và FFprobe trong PATH. Chạy từ thư mục gốc.
+
+```sh
+python -m pip install numpy playwright==1.66.1
+python -m playwright install chromium webkit
+python tools/test-web-mix.py chromium webkit
+```
+
+Thêm `chrome` vào cuối lệnh khi máy có Google Chrome. Kiểm thử tạo tín hiệu cục bộ, đối chiếu luồng hình, chiều xoay, âm lượng, điểm bắt đầu và đoạn lặp trên đầu ra. Trên Windows, bản WebKit đi kèm Playwright 1.62 có thể đóng trang khi chạy nhiều lượt nhập MOV. Bộ kiểm thử đã qua với WebKit 27.2 trên Playwright 1.66.1. Khả năng phát H.264 của WebKit trên Windows phụ thuộc vào môi trường. Hãy thử cả xem trước có tiếng trên Safari iPhone khi có thiết bị.
+
 ## Dự án Firebase riêng
 
 1. Đăng ký ứng dụng Android và iOS có định danh `com.tienes.lop12a3`. Lưu tệp Android ở `mobile/android/app/google-services.json` và tệp iOS ở `mobile/ios/Runner/GoogleService-Info.plist`. Nếu thử web, lưu đối tượng cấu hình Web ở `.private/firebase-web.json` theo định dạng JSON.

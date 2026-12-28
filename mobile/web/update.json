@@ -1,22 +1,22 @@
 {
-  "version": "1.2.1",
-  "build_number": 6,
-  "notes": "Tự kiểm tra và tải bản cập nhật ngay trong app A3; thêm nhãn dán, bong bóng chat và thông báo trên điện thoại.",
+  "version": "1.3.0",
+  "build_number": 7,
+  "notes": "Tự ghép nhạc cho clip, chọn đoạn và chỉnh riêng tiếng gốc với nhạc nền. Vào Clip → Nghe nhạc để mở Spotify, YouTube hoặc YouTube Music.",
   "apks": {
     "arm64-v8a": {
-      "url": "https://github.com/tienes42/12A3/releases/download/v1.2.1/A3-1.2.1-arm64-v8a.apk",
-      "sha256": "f47b5c9bc17a2e2663a580514be15f694538bef092768f6774f7e6f00599894d",
-      "size": 28111591
+      "url": "https://github.com/tienes42/12A3/releases/download/v1.3.0/A3-1.3.0-arm64-v8a.apk",
+      "sha256": "abe4670d6252ca69f3d85208d21660eb962aa5818c3dbb58758a662044b46080",
+      "size": 30352917
     },
     "armeabi-v7a": {
-      "url": "https://github.com/tienes42/12A3/releases/download/v1.2.1/A3-1.2.1-armeabi-v7a.apk",
-      "sha256": "fe4a5be11126fea8c8c4ca7e8e8334a91a03ccd5bdc88a8f74c64e94bb838281",
-      "size": 26176855
+      "url": "https://github.com/tienes42/12A3/releases/download/v1.3.0/A3-1.3.0-armeabi-v7a.apk",
+      "sha256": "c01cca3b7be762683095eb4807522c5c497c179f19df282d3cf5076c35e05ba8",
+      "size": 28434565
     },
     "universal": {
-      "url": "https://github.com/tienes42/12A3/releases/download/v1.2.1/A3-1.2.1.apk",
-      "sha256": "ce295c96cd61561b4ed8d62df3ad9ea152c59e1dfedc0f9866c3b66d095df46f",
-      "size": 70022829
+      "url": "https://github.com/tienes42/12A3/releases/download/v1.3.0/A3-1.3.0.apk",
+      "sha256": "24e2e2424fca780983932e5fbbf461bf63dbe80ff3b05f79c7374c2cd47d7c43",
+      "size": 72935899
     }
   }
 }

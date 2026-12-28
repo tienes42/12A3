@@ -52,6 +52,7 @@ class MainActivity : FlutterActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val clipAudio by lazy { ClipAudio(this) }
     private var notifyChannel: MethodChannel? = null
     private var progressSink: EventChannel.EventSink? = null
     private var pendingPermResult: MethodChannel.Result? = null
@@ -61,6 +62,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        clipAudio.attach(flutterEngine.dartExecutor.binaryMessenger)
         ensureChannels()
         initialTarget = extractTarget(intent)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -147,8 +149,16 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        clipAudio.close()
         ioExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    @Deprecated("FlutterActivity forwards results to plugins through this callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!clipAudio.onPicked(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

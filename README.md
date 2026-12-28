@@ -14,7 +14,7 @@
 
 [Mở A3](https://a3-86a26.web.app/) · [Hướng dẫn iPhone](https://a3-86a26.web.app/cai-iphone.html) · [Tải cho Android](https://github.com/tienes42/12A3/releases/latest)
 
-1. **Android** tải `A3-1.2.1.apk` nếu chưa rõ loại máy. Cài đè lên bản cũ và giữ lại ứng dụng. **iPhone** mở A3 bằng Safari, chọn Chia sẻ → Thêm vào Màn hình chính → Thêm. Bật **Mở dưới dạng ứng dụng web** nếu có.
+1. **Android** tải [A3-1.3.0.apk](https://github.com/tienes42/12A3/releases/download/v1.3.0/A3-1.3.0.apk) nếu chưa rõ loại máy. Cài đè lên bản cũ và giữ lại ứng dụng. **iPhone** mở A3 bằng Safari, chọn Chia sẻ → Thêm vào Màn hình chính → Thêm. Bật **Mở dưới dạng ứng dụng web** nếu có.
 2. Chọn **Lần đầu vào lớp**, nhập họ tên và SBD gồm 8 chữ số. Tên có dấu hoặc không dấu đều được. Giữ số 0 ở đầu SBD. Số thứ tự trong lớp khác với SBD.
 3. Nhấn **Tiếp tục**, tự đặt mật khẩu ít nhất 10 ký tự, gồm chữ và số. Khi cần đăng nhập lại, chọn **Đã có mật khẩu**. Vào **Cá nhân → Cài đặt** để đổi mật khẩu hoặc kiểm tra bản mới.
 
@@ -27,6 +27,21 @@ Lớp có 45 tài khoản được tạo sẵn. Người biết cả họ tên v
 - **Clip** phát video dọc. **Tin nhắn** gồm nhóm lớp, trò chuyện riêng, ảnh, nhãn dán, trả lời và thu hồi. Có thể thu gọn phòng chat thành bong bóng trong A3.
 - **Cá nhân** có hồ sơ, ảnh đại diện, danh sách lớp, bài đã lưu và đăng xuất.
 - **Quản trị** có thể đăng và ghim thông báo, xử lý báo cáo, gỡ bài, sửa lịch thi. Chạm thẻ đếm ngược trên Bảng tin để cập nhật ngày và trạng thái dự kiến theo giờ Việt Nam.
+
+## Ghép nhạc vào clip
+
+1. Vào **Clip → Đăng clip**, quay video hoặc chọn từ **Thư viện**, rồi chạm **Thêm nhạc**.
+2. A3 chọn một trong ba bài **Tan trường**, **Bắt nhịp** và **Mây giấy** theo nhịp và độ dài clip. Đổi bài, chạm **Tự ghép** để trở lại gợi ý, hoặc **Chọn nhạc từ máy** để dùng MP3, M4A, AAC hay WAV bạn có quyền sử dụng. Tệp nhạc dài từ 1 giây đến 5 phút, tối đa 16 MiB.
+3. Kéo **Bắt đầu bài nhạc** để chọn đoạn. A3 cắt hoặc lặp phần từ mốc đó cho vừa clip. Chỉnh riêng **Tiếng gốc** và **Nhạc nền**. Trên web, chạm **Nghe thử** để bật tiếng.
+4. Chọn **Dùng nhạc** để xem lại. Chạm tên bài để sửa hoặc dấu **×** cạnh tên bài để bỏ nhạc. A3 ghép ngay trên thiết bị và chỉ gửi clip khi bạn nhấn **Đăng**.
+
+Trên trình duyệt, chọn MP4 hoặc MOV tương thích, tối đa 30 giây và 4,5 MiB. Clip sau khi ghép cũng phải vừa giới hạn này. MP4 dùng hình H.264 và tiếng AAC giúp nhiều máy xem được hơn.
+
+## Nghe nhạc
+
+Trong **Clip**, chạm biểu tượng **tai nghe**. Gõ tên bài rồi chọn **Spotify**, **YouTube** hoặc **YouTube Music** để tìm trên dịch vụ đó. Nếu đã có link chia sẻ, dán link rồi chạm **Nghe trong A3** để mở trình phát chính thức. Chạm **Đóng trình phát** để dừng.
+
+Spotify có thể chỉ phát đoạn nghe thử. Một số video hạn chế phát nhúng. Khi đó, hãy chạm **Mở Spotify**, **Mở YouTube** hoặc **Mở YouTube Music**. Liên kết trực tuyến chỉ dùng để nghe. A3 không lấy âm thanh từ các dịch vụ này để ghép vào clip.
 
 ## Giới hạn của bản này
 

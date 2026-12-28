@@ -7,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 import 'backend.dart';
 import 'core.dart';
 import 'design.dart';
+import 'music_editor.dart';
+import 'music_model.dart';
 import 'photos.dart';
 import 'platform_media.dart';
 import 'clips.dart';
@@ -85,7 +87,43 @@ class _ComposerState extends State<Composer> {
   }
 
   final images = <Uint8List>[];
-  Uint8List? video, cover;
+  Uint8List? sourceVideo, cover;
+  int clipMs = 0;
+  MixedClip? mix;
+  Uint8List? get video => mix?.video ?? sourceVideo;
+  bool editingMusic = false;
+
+  void clearVideo() {
+    sourceVideo = null;
+    cover = null;
+    mix = null;
+    clipMs = 0;
+  }
+
+  Future<void> editMusic() async {
+    if (busy || editingMusic || sourceVideo == null) return;
+    FocusScope.of(context).unfocus();
+    setState(() => editingMusic = true);
+    try {
+      final next = await push<MixedClip>(
+        context,
+        MusicEditor(
+          source: sourceVideo!,
+          poster: cover,
+          clipMs: clipMs,
+          initial: mix,
+        ),
+        full: true,
+      );
+      if (mounted && next != null) {
+        mix = next;
+        error = null;
+      }
+    } finally {
+      if (mounted) setState(() => editingMusic = false);
+    }
+  }
+
   bool busy = false, pin = true, submitted = false;
   String? error;
   DateTime day = vnDay(DateTime.now());
@@ -134,8 +172,11 @@ class _ComposerState extends State<Composer> {
           maxDuration: const Duration(seconds: maxClipSeconds),
         );
         if (file == null) return;
-        final (data, poster) = await encodeClip(file);
-        video = data;
+        final (data, poster, duration) = await encodeClip(file);
+        if (!mounted) return;
+        sourceVideo = data;
+        clipMs = duration;
+        mix = null;
         cover = poster;
       } else {
         final remaining = single ? 1 : maxParts - images.length;
@@ -240,8 +281,7 @@ class _ComposerState extends State<Composer> {
       setState(() {
         if (clear) {
           images.clear();
-          video = null;
-          cover = null;
+          clearVideo();
         }
         kind = value;
         error = null;
@@ -402,7 +442,7 @@ class _ComposerState extends State<Composer> {
                         style: ts(body.text.length > 120 ? 16 : 19, h: 1.55),
                         maxLength: 3000,
                         maxLines: null,
-                        minLines: 4,
+                        minLines: isClip ? 1 : 4,
                         textCapitalization: TextCapitalization.sentences,
                         decoration: InputDecoration(
                           hintText: item.$3,
@@ -419,7 +459,67 @@ class _ComposerState extends State<Composer> {
                         ),
                       ),
                     ),
-                    if (video != null)
+                    if (video != null) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                        child: Material(
+                          color: pale,
+                          shape: shape(16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: InkWell(
+                                  onTap: busy ? null : editMusic,
+                                  borderRadius: radius(),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.library_music_rounded,
+                                          color: blue,
+                                          size: 21,
+                                        ),
+                                        gap(10),
+                                        Expanded(
+                                          child: Text(
+                                            mix?.settings.track.name ??
+                                                'Thêm nhạc',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: ts(14, w: 700, color: blue),
+                                          ),
+                                        ),
+                                        Icon(
+                                          mix == null
+                                              ? Icons.add_rounded
+                                              : Icons.tune_rounded,
+                                          color: blue,
+                                          size: 20,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (mix != null)
+                                IconButton(
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(() => mix = null),
+                                  tooltip: 'Bỏ nhạc',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 19,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 18),
                         child: ClipRRect(
@@ -432,7 +532,8 @@ class _ComposerState extends State<Composer> {
                                 ClipPlayer(
                                   key: ObjectKey(video),
                                   load: () async => video!,
-                                  active: !busy,
+                                  active: !busy && !editingMusic,
+                                  showListen: mix != null,
                                   poster: cover,
                                 ),
                                 Positioned(
@@ -443,10 +544,7 @@ class _ComposerState extends State<Composer> {
                                     'Bỏ clip',
                                     () {
                                       if (!busy) {
-                                        setState(() {
-                                          video = null;
-                                          cover = null;
-                                        });
+                                        setState(clearVideo);
                                       }
                                     },
                                     dark: true,
@@ -457,6 +555,7 @@ class _ComposerState extends State<Composer> {
                           ),
                         ),
                       ),
+                    ],
                     if (images.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 17),

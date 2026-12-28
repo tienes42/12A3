@@ -75,8 +75,8 @@ String age(DateTime? d, {DateTime? now}) {
 
 bool inLastDay(DateTime? at, DateTime now) =>
     at == null || now.difference(at) < const Duration(hours: 24);
-const appVersion = '1.2.1';
-const appBuild = 6;
+const appVersion = '1.3.0';
+const appBuild = 7;
 const updateManifestUrl = 'https://a3-86a26.web.app/update.json';
 const maxParts = 6;
 const chunkSize = 786432;

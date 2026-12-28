@@ -14,6 +14,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
+  <link rel="license" href="audio-lib/licenses.txt">
   <title>A3</title>
   <style>
     html, body { margin:0; background:#fff; color:#101d38; font:16px system-ui,-apple-system,sans-serif; overscroll-behavior-y:none; -webkit-tap-highlight-color:transparent; }
@@ -39,6 +40,9 @@
     </div>
   </div>
   <script>
+    window.a3MovToMp4 = async data => (await import('./clip-mix.js')).movToMp4(data);
+    window.a3InspectMusic = async data => (await import('./clip-mix.js')).inspect(data);
+    window.a3MixClip = async (...args) => (await import('./clip-mix.js')).mix(...args);
     function showRetry() {
       const wait = document.getElementById('wait');
       if (wait) wait.hidden = false;
